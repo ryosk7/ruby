@@ -14,6 +14,7 @@
 #include <ctype.h>
 
 #include "encindex.h"
+#include "internal/box.h"
 #include "internal.h"
 #include "internal/enc.h"
 #include "internal/encoding.h"
@@ -1732,6 +1733,7 @@ rb_enc_set_default_external(VALUE encoding)
 static VALUE
 set_default_external(VALUE klass, VALUE encoding)
 {
+    rb_box_check("Encoding.default_external=");
     rb_warning("setting Encoding.default_external");
     rb_enc_set_default_external(encoding);
     return encoding;
@@ -1812,6 +1814,7 @@ rb_enc_set_default_internal(VALUE encoding)
 static VALUE
 set_default_internal(VALUE klass, VALUE encoding)
 {
+    rb_box_check("Encoding.default_internal=");
     rb_warning("setting Encoding.default_internal");
     rb_enc_set_default_internal(encoding);
     return encoding;

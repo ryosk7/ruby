@@ -68,6 +68,7 @@ enum ractor_status {
 struct rb_ractor_struct {
     struct rb_ractor_pub pub;
     struct rb_ractor_sync sync;
+    const struct rb_box_struct *box_owner; // the restricted box that made the ractor, or NULL
 
     // thread management
     struct {

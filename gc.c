@@ -87,6 +87,7 @@
 #include "eval_intern.h"
 #include "gc/gc.h"
 #include "id_table.h"
+#include "internal/box.h"
 #include "internal.h"
 #include "internal/class.h"
 #include "internal/compile.h"
@@ -131,6 +132,13 @@
 
 #include "builtin.h"
 #include "shape.h"
+
+/* Raises in a restricted Ruby::Box: GC settings are process-wide. */
+void
+rb_gc_box_check(const char *what)
+{
+    rb_box_check(what);
+}
 
 unsigned int
 rb_gc_vm_lock(const char *file, int line)
@@ -1585,6 +1593,7 @@ os_obj_of(VALUE of)
 static VALUE
 os_each_obj(int argc, VALUE *argv, VALUE os)
 {
+    rb_box_check("ObjectSpace.each_object");
     VALUE of;
 
     of = (!rb_check_arity(argc, 0, 1) ? 0 : argv[0]);
@@ -1603,6 +1612,7 @@ os_each_obj(int argc, VALUE *argv, VALUE os)
 static VALUE
 undefine_final(VALUE os, VALUE obj)
 {
+    rb_box_check("ObjectSpace.undefine_finalizer");
     return rb_undefine_finalizer(obj);
 }
 
@@ -2166,6 +2176,7 @@ id2ref(VALUE objid)
 static VALUE
 os_id2ref(VALUE os, VALUE objid)
 {
+    rb_box_check("ObjectSpace._id2ref");
     rb_category_warn(RB_WARN_CATEGORY_DEPRECATED, "ObjectSpace._id2ref is deprecated");
     return id2ref(objid);
 }
@@ -4409,6 +4420,7 @@ gc_config_get(rb_execution_context_t *ec, VALUE self)
 static VALUE
 gc_config_set(rb_execution_context_t *ec, VALUE self, VALUE hash)
 {
+    rb_box_check("GC.config");
     void *objspace = rb_gc_get_objspace();
 
     rb_gc_impl_config_set(objspace, hash);
@@ -4425,6 +4437,7 @@ gc_stress_get(rb_execution_context_t *ec, VALUE self)
 static VALUE
 gc_stress_set_m(rb_execution_context_t *ec, VALUE self, VALUE flag)
 {
+    rb_box_check("GC.stress=");
     rb_gc_impl_stress_set(rb_gc_get_objspace(), flag);
 
     return flag;
@@ -4459,6 +4472,7 @@ rb_objspace_gc_enable(void *objspace)
 static VALUE
 gc_enable(rb_execution_context_t *ec, VALUE _)
 {
+    rb_box_check("GC.enable");
     return rb_gc_enable();
 }
 
@@ -4493,6 +4507,7 @@ rb_objspace_gc_disable(void *objspace)
 static VALUE
 gc_disable(rb_execution_context_t *ec, VALUE _)
 {
+    rb_box_check("GC.disable");
     return rb_gc_disable();
 }
 

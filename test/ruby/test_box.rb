@@ -1296,4 +1296,41 @@ class TestBox < Test::Unit::TestCase
       assert_equal ["true"], output
     end
   end
+  def test_ractor_in_box_resolves_constants
+    assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
+    begin;
+      assert_equal Object, Ruby::Box.new.eval("Ractor.new { Object }.value")
+    end;
+  end
+
+  def test_restricted_box_is_sealed
+    assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
+    begin;
+      require "tmpdir"
+      box = Ruby::Box.new(project: Dir.tmpdir, cpu_seconds: 5, memory_bytes: 1 << 26)
+      assert_raise(SecurityError) { box.eval("Ruby::Box.main") }
+      assert_raise(SecurityError) { box.eval("Ruby::Box.new.eval('Ruby::Box.root')") }
+      assert_raise(NameError) { box.eval("Ruby::Box::MAIN") }
+      assert_raise(SecurityError) { box.eval("ObjectSpace.each_object(String) {}") }
+      assert_raise(SecurityError) { box.eval("at_exit {}") }
+      assert_raise(Ractor::RemoteError) { box.eval("Ractor.new { Ruby::Box.main }.value") }
+      assert_not_same Thread.main, box.eval("Thread.main")
+      box.eval("Thread.main[:k] = 1; Ractor[:k] = 1")
+      assert_nil Thread.main[:k]
+      assert_nil Ractor[:k]
+    end;
+  end
+
+  def test_restricted_box_tracepoint_sees_only_its_frames
+    assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
+    begin;
+      require "tmpdir"
+      def outside_call = 1
+      box = Ruby::Box.new(project: Dir.tmpdir, cpu_seconds: 5, memory_bytes: 1 << 26)
+      box.eval("def inside_call = 1; $calls = []; $tp = TracePoint.new(:call) { $calls << it.method_id }; $tp.enable")
+      outside_call
+      box.eval("inside_call")
+      assert_equal [:inside_call], box.eval("$tp.disable; $calls")
+    end;
+  end
 end

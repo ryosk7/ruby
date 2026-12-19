@@ -535,6 +535,7 @@ module GC
   # Note that when enabled, total time measurement affects performance.
   def self.measure_total_time=(flag)
     Primitive.cstmt! %{
+      rb_box_check("GC.measure_total_time=");
       rb_gc_impl_set_measure_total_time(rb_gc_get_objspace(), flag);
       return flag;
     }

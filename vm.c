@@ -1505,6 +1505,10 @@ env_copy(const VALUE *src_ep, VALUE read_only_variables)
         RB_OBJ_WRITTEN(copied_env, Qundef, new_prev_env);
         VM_ENV_FLAGS_UNSET(ep, VM_ENV_FLAG_LOCAL);
     }
+    else if (VM_ENV_BOXED_P(src_ep)) {
+        // TOP and CLASS frames keep their box in specval; a copy that drops it loses the box (Ractor in a box)
+        ep[VM_ENV_DATA_INDEX_SPECVAL] = src_ep[VM_ENV_DATA_INDEX_SPECVAL];
+    }
     else {
         ep[VM_ENV_DATA_INDEX_SPECVAL] = VM_BLOCK_HANDLER_NONE;
     }
@@ -3209,6 +3213,47 @@ rb_vm_current_box(const rb_execution_context_t *ec)
     return current_box_on_cfp(ec, ec->cfp);
 }
 
+/* The box of a Ruby-level frame, or NULL when the frame does not carry one. */
+static const rb_box_t *
+box_of_ruby_frame(const rb_control_frame_t *cfp)
+{
+    const VALUE *lep = VM_EP_LEP(cfp->ep);
+
+    if (VM_ENV_FRAME_TYPE_P(lep, VM_FRAME_MAGIC_METHOD) || VM_ENV_FRAME_TYPE_P(lep, VM_FRAME_MAGIC_CFUNC)) {
+        const rb_callable_method_entry_t *cme = check_method_entry(lep[VM_ENV_DATA_INDEX_ME_CREF], TRUE);
+        return (cme && cme->def) ? cme->def->box : NULL;
+    }
+    if (VM_ENV_FRAME_TYPE_P(lep, VM_FRAME_MAGIC_TOP) || VM_ENV_FRAME_TYPE_P(lep, VM_FRAME_MAGIC_CLASS)) {
+        return VM_ENV_BOX(lep);
+    }
+    return NULL;
+}
+
+/*
+ * The innermost restricted box with a Ruby-level frame on the stack of ec, or NULL. Every frame counts, so code of
+ * any box called from a restricted box (builtins written in Ruby, main-box methods, procs) acts with the restricted
+ * box's authority.
+ */
+const rb_box_t *
+rb_vm_restricting_box(const rb_execution_context_t *ec)
+{
+    const rb_control_frame_t *cfp, *end_cfp;
+
+    if (!ruby_box_restricted_exist || !ec || !ec->cfp)
+        return NULL;
+
+    end_cfp = RUBY_VM_END_CONTROL_FRAME(ec);
+    for (cfp = ec->cfp; RUBY_VM_VALID_CONTROL_FRAME_P(cfp, end_cfp); cfp = RUBY_VM_PREVIOUS_CONTROL_FRAME(cfp)) {
+        const rb_box_t *box;
+        if (!cfp->ep || !VM_FRAME_RUBYFRAME_P(cfp))
+            continue;
+        box = box_of_ruby_frame(cfp);
+        if (BOX_RESTRICTED_P(box))
+            return box;
+    }
+    return NULL;
+}
+
 static const rb_control_frame_t *
 find_loader_control_frame(const rb_execution_context_t *ec, const rb_control_frame_t *cfp, const rb_control_frame_t *end_cfp)
 {
@@ -3789,6 +3834,7 @@ thread_mark(void *ptr)
     rb_thread_t *th = ptr;
     RUBY_MARK_ENTER("thread");
     rb_fiber_mark_self(th->ec->fiber_ptr);
+    if (th->box_owner && th->box_owner->box_object) rb_gc_mark(th->box_owner->box_object);
 
     /* mark ruby objects */
     switch (th->invoke_type) {

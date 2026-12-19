@@ -66,6 +66,7 @@ void rb_objspace_reachable_objects_from_root(void (func)(const char *category, V
 void rb_gc_verify_shareable(VALUE);
 
 MODULAR_GC_FN unsigned int rb_gc_vm_lock(const char *file, int line);
+MODULAR_GC_FN void rb_gc_box_check(const char *what);
 MODULAR_GC_FN void rb_gc_vm_unlock(unsigned int lev, const char *file, int line);
 MODULAR_GC_FN unsigned int rb_gc_cr_lock(const char *file, int line);
 MODULAR_GC_FN void rb_gc_cr_unlock(unsigned int lev, const char *file, int line);

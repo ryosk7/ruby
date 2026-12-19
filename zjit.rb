@@ -29,6 +29,10 @@ class << RubyVM::ZJIT
 
   # Enable ZJIT compilation.
   def enable
+    Primitive.cstmt! %{
+      rb_box_check_jit();
+      return Qnil;
+    }
     return false if enabled?
 
     if Primitive.cexpr! 'RBOOL(rb_yjit_enabled_p)'

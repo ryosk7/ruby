@@ -1,3 +1,4 @@
+#include "internal/box.h"
 #include "internal.h"
 #include "internal/sanitizers.h"
 #include "internal/string.h"

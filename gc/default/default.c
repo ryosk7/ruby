@@ -9078,6 +9078,7 @@ gc_verify_internal_consistency_m(VALUE dummy)
 static VALUE
 gc_set_auto_compact(VALUE _, VALUE v)
 {
+    rb_gc_box_check("GC.auto_compact=");
     GC_ASSERT(GC_COMPACTION_SUPPORTED);
 
     ruby_enable_autocompact = RTEST(v);
@@ -9200,6 +9201,7 @@ gc_compact_stats(VALUE self)
 static VALUE
 gc_compact(VALUE self)
 {
+    rb_gc_box_check("GC.compact");
     rb_objspace_t *objspace = rb_gc_get_objspace();
     int full_marking_p = gc_config_full_mark_val;
     gc_config_full_mark_set(TRUE);
@@ -9261,6 +9263,7 @@ desired_compaction_pages_i(struct heap_page *page, void *data)
 static VALUE
 gc_verify_compaction_references(int argc, VALUE* argv, VALUE self)
 {
+    rb_gc_box_check("GC.verify_compaction_references");
     static ID keywords[3] = {0};
     if (!keywords[0]) {
         keywords[0] = rb_intern("toward");
