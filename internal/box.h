@@ -166,6 +166,15 @@ VALUE rb_box_call_in(const rb_box_t *box, VALUE (*func)(VALUE, VALUE), VALUE arg
 /* B3: a deep copy of plain data, for what crosses into or out of a restricted box; TypeError for anything else. */
 VALUE rb_box_copy(VALUE obj); /* ractor.c */
 
+/* B7: Ruby::Box::Image helpers (proc.c). */
+VALUE rb_box_image_env_levels(VALUE self, VALUE binding);
+VALUE rb_box_image_method_info(VALUE self, VALUE method);
+VALUE rb_box_image_node_id(VALUE self, VALUE iseq);
+VALUE rb_box_image_proc_nesting(VALUE self, VALUE proc);
+/* Code compiled with a restricted box's authority keeps its source lines, for the box image. */
+bool rb_keep_script_lines_p(void);
+extern int ruby_box_compiling_restricted; /* vm.c: Ruby::Box#eval compiling for a restricted box */
+
 /* Budgets and stopping (B5). */
 void rb_box_charge_alloc(size_t bytes, bool may_raise);
 void rb_box_stop_threads(const rb_box_t *box);          /* thread.c: ends the threads box and its children own */

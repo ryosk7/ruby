@@ -4332,9 +4332,18 @@ vm_keep_script_lines(VALUE self)
  *  and research. Do not use this for any other purpose.
  *  The compatibility is not guaranteed.
  */
+int ruby_box_compiling_restricted;
+
+bool
+rb_keep_script_lines_p(void)
+{
+    return ruby_vm_keep_script_lines || ruby_box_compiling_restricted || rb_box_gated();
+}
+
 static VALUE
 vm_keep_script_lines_set(VALUE self, VALUE flags)
 {
+    rb_box_check("RubyVM.keep_script_lines=");
     ruby_vm_keep_script_lines = RTEST(flags);
     return flags;
 }
