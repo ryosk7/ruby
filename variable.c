@@ -425,7 +425,7 @@ rb_set_class_path_string(VALUE klass, VALUE under, VALUE name)
     bool permanent = true;
 
     VALUE str;
-    if (under == rb_cObject) {
+    if (under == rb_cObject || BOX_OBJ_P(under)) {
         str = rb_str_new_frozen(name);
     }
     else {
@@ -3967,7 +3967,9 @@ const_set(VALUE klass, ID id, VALUE val)
         bool val_path_permanent;
         VALUE val_path = classname(val, &val_path_permanent);
         if (NIL_P(val_path) || !val_path_permanent) {
-            if (klass == rb_cObject) {
+            /* A box's own constants are its top level: a module defined at the top level of a file the box loads
+             * (whose cref is the box) is named as it would be in Object, as box.eval names it. */
+            if (klass == rb_cObject || BOX_OBJ_P(klass)) {
                 set_namespace_path(val, rb_id2str(id));
             }
             else {

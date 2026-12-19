@@ -4644,7 +4644,7 @@ rb_box_image_method_info(VALUE self, VALUE method)
         VALUE nesting = rb_ary_new();
         const rb_cref_t *cref;
         for (cref = def->body.iseq.cref; cref && CREF_NEXT(cref); cref = CREF_NEXT(cref)) {
-            rb_ary_push(nesting, CREF_CLASS(cref));
+            if (!BOX_OBJ_P(CREF_CLASS(cref))) rb_ary_push(nesting, CREF_CLASS(cref));
         }
         return rb_ary_new_from_args(3, ID2SYM(rb_intern("iseq")), Qnil, nesting);
       }
@@ -4670,7 +4670,8 @@ rb_box_image_node_id(VALUE self, VALUE iseqw)
     return INT2FIX(ISEQ_BODY(rb_iseqw_to_iseq(iseqw))->location.node_id);
 }
 
-/* B7: the lexical modules of a proc's body, innermost first (Module.nesting inside it), or nil for a C proc. */
+/* B7: the lexical modules of a proc's body, innermost first (Module.nesting inside it), or nil for a C proc. A box
+ * that wraps the top level of a file it loaded is the top level, as Object is, and is left out. */
 VALUE
 rb_box_image_proc_nesting(VALUE self, VALUE procval)
 {
@@ -4681,7 +4682,7 @@ rb_box_image_proc_nesting(VALUE self, VALUE procval)
     GetProcPtr(procval, proc);
     if (vm_block_type(&proc->block) != block_type_iseq) return Qnil;
     for (cref = rb_vm_get_cref(proc->block.as.captured.ep); cref && CREF_NEXT(cref); cref = CREF_NEXT(cref)) {
-        rb_ary_push(nesting, CREF_CLASS(cref));
+        if (!BOX_OBJ_P(CREF_CLASS(cref))) rb_ary_push(nesting, CREF_CLASS(cref));
     }
     return nesting;
 }

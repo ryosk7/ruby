@@ -316,10 +316,11 @@ class Ruby::Box
 
       # --- classes, modules and methods ----------------------------------------------------------------------------
 
-      # A module the box's code made: one with no name, or named by a constant its code set.
+      # A module the box's code made: one with no name, or named by a constant its code set. A box is not one: a
+      # box that loaded a file is that file's top level, and main is extended with it, as Object is the top level.
       def user_module?(m)
         return true if @mods.key?(m)
-        return false if m.singleton_class? || Image.baseline.modules.key?(m)
+        return false if m.singleton_class? || m.instance_of?(::Ruby::Box) || Image.baseline.modules.key?(m)
         return own_methods?(m) if m.name.nil?
 
         parent, _, base = m.name.rpartition("::")
