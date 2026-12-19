@@ -56,6 +56,7 @@ struct rb_box_struct {
         double cpu_seconds;
         size_t memory_bytes;
         int project_fd;         /* O_PATH descriptor of the project directory, or -1 */
+        int journal_fd;         /* O_PATH descriptor of the journal directory, or -1 (no journal) */
     } policy;
     const struct rb_box_struct *parent;
     VALUE eval_thread;          /* the thread running the box's current eval, or Qnil */
@@ -65,6 +66,8 @@ struct rb_box_struct {
     int stop_reason;            /* enum rb_box_stop_reason */
     double cpu_used;            /* CPU seconds of the run's threads that have ended */
     size_t allocated;           /* bytes the run's threads allocated */
+    VALUE journal_seen;         /* Hash: project paths journaled in the current run (the outermost box's), or Qnil */
+    unsigned long journal_seq;  /* number of the next journal entry */
 };
 enum rb_box_stop_reason { RB_BOX_RUNNING, RB_BOX_STOPPED, RB_BOX_OUT_OF_CPU, RB_BOX_OUT_OF_MEMORY };
 typedef struct rb_box_struct rb_box_t;

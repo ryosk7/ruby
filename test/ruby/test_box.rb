@@ -2110,4 +2110,26 @@ class TestBox < Test::Unit::TestCase
       assert_equal 2, box.eval("1 + 1")
     end;
   end
+
+  def test_restricted_box_journals_writes
+    assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
+    begin;
+      require "tmpdir"
+      Dir.mktmpdir do |root|
+        project = File.join(root, "project")
+        journal = File.join(root, "journal")
+        Dir.mkdir(project)
+        Dir.mkdir(journal)
+        File.write(File.join(project, "a.txt"), "before")
+        box = Ruby::Box.new(project: project, cpu_seconds: 5, memory_bytes: 1 << 26, journal: journal)
+        box.eval("File.write('a.txt', 'one'); File.write('a.txt', 'two'); File.write('b.txt', 'new'); File.delete('b.txt')")
+        box.eval("File.write('a.txt', 'three')")
+        index = File.readlines(File.join(journal, "index"), chomp: true).map { it.split("\t") }
+        assert_equal [["0", "file", "a.txt"], ["1", "absent", "b.txt"], ["2", "file", "a.txt"]], index.map { [it[0], it[1], it[3]] }
+        assert_equal "before", File.read(File.join(journal, "0"))
+        assert_equal "two", File.read(File.join(journal, "2"))
+        assert_raise(ArgumentError) { Ruby::Box.new(project: project, cpu_seconds: 5, memory_bytes: 1 << 26, journal: project) }
+      end
+    end;
+  end
 end
