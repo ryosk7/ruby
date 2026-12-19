@@ -1323,6 +1323,10 @@ class TestBox < Test::Unit::TestCase
       box.eval("TOPLEVEL_BINDING.local_variable_set(:sealed_local, 1)")
       assert_not_include TOPLEVEL_BINDING.local_variables, :sealed_local
       assert_equal true, box.eval("TOPLEVEL_BINDING.receiver.equal?(self)")
+      other = Ruby::Box.new(project: Dir.pwd, cpu_seconds: 10, memory_bytes: 1 << 28)
+      box.eval("@top_ivar = 1")
+      assert_equal [], other.eval("instance_variables")
+      assert_not_include instance_variables, :@top_ivar
       assert_equal 1, box.eval("TOPLEVEL_BINDING.eval('define_method(:top_dm) { 1 }; top_dm')")
       assert_raise(SecurityError) { box.eval("Regexp.timeout = 1") }
       assert_raise(SecurityError) { box.eval("srand(1)") }

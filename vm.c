@@ -889,9 +889,9 @@ vm_set_top_stack(rb_execution_context_t *ec, const rb_iseq_t *iseq, const rb_box
         rb_raise(rb_eTypeError, "Not a toplevel InstructionSequence");
     }
 
-    /* for return */
+    /* for return; the top level of a box runs with the box's own top self */
     vm_push_frame(ec, iseq, VM_FRAME_MAGIC_TOP | VM_ENV_FLAG_LOCAL | VM_FRAME_FLAG_FINISH,
-                  rb_ec_thread_ptr(ec)->top_self,
+                  box && box->top_self ? box->top_self : rb_ec_thread_ptr(ec)->top_self,
                   GC_GUARDED_PTR(box),
                   (VALUE)vm_cref_new_toplevel(ec), /* cref or me */
                   ISEQ_BODY(iseq)->iseq_encoded, ec->cfp->sp,
