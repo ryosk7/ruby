@@ -23,6 +23,7 @@
 #include "id_table.h"
 #include "internal.h"
 #include "internal/array.h"
+#include "internal/box.h"
 #include "internal/bignum.h"
 #include "internal/class.h"
 #include "internal/encoding.h"
@@ -1191,6 +1192,14 @@ io_needed(void)
  *   ThreadGroup, Continuation
  * * objects which define singleton methods
  */
+/* Marshal resolves class paths in the box of its caller (B6), not in the box that defines Marshal. */
+static VALUE
+marshal_dump_in_box(VALUE args, VALUE limit)
+{
+    const VALUE *a = (const VALUE *)args;
+    return rb_marshal_dump_limited(a[0], a[1], FIX2INT(limit));
+}
+
 static VALUE
 marshal_dump(int argc, VALUE *argv, VALUE _)
 {
@@ -1209,7 +1218,8 @@ marshal_dump(int argc, VALUE *argv, VALUE _)
         else if (NIL_P(a1)) io_needed();
         else port = a1;
     }
-    return rb_marshal_dump_limited(obj, port, limit);
+    VALUE args[2] = { obj, port };
+    return rb_box_call_in(rb_box_of_caller(), marshal_dump_in_box, (VALUE)args, INT2FIX(limit));
 }
 
 VALUE
@@ -2466,9 +2476,17 @@ rb_marshal_load_with_proc(VALUE port, VALUE proc, bool freeze)
 }
 
 static VALUE
+marshal_load_in_box(VALUE args, VALUE freeze)
+{
+    const VALUE *a = (const VALUE *)args;
+    return rb_marshal_load_with_proc(a[0], a[1], RTEST(freeze));
+}
+
+static VALUE
 marshal_load(rb_execution_context_t *ec, VALUE mod, VALUE source, VALUE proc, VALUE freeze)
 {
-    return rb_marshal_load_with_proc(source, proc, RTEST(freeze));
+    VALUE args[2] = { source, proc };
+    return rb_box_call_in(rb_box_of_caller(), marshal_load_in_box, (VALUE)args, freeze);
 }
 
 #include "marshal.rbinc"

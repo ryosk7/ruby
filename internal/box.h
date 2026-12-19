@@ -153,6 +153,13 @@ int rb_box_access(const rb_box_t *box, VALUE path, int mode, bool effective);
 /* ruby_getcwd(), except that a restricted box's working directory is its project. */
 char *rb_box_getcwd(void);
 
+/* B6: the box of the code that called the current builtin, skipping C frames and builtins written in Ruby. */
+const rb_box_t *rb_box_of_caller(void);
+/* Runs func(arg1, arg2) with box as the current box, so constants resolve there; NULL or the current box: direct. */
+struct rb_iseq_struct;
+void rb_iseq_bind_box(const struct rb_iseq_struct *iseq, const rb_box_t *box); /* iseq.c */
+VALUE rb_box_call_in(const rb_box_t *box, VALUE (*func)(VALUE, VALUE), VALUE arg1, VALUE arg2);
+
 /* Budgets and stopping (B5). */
 void rb_box_charge_alloc(size_t bytes, bool may_raise);
 void rb_box_stop_threads(const rb_box_t *box);          /* thread.c: ends the threads box and its children own */

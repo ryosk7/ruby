@@ -1424,4 +1424,25 @@ class TestBox < Test::Unit::TestCase
       assert_equal 2, box.eval("1 + 1")
     end;
   end
+
+  def test_marshal_and_iseq_stay_in_their_box
+    assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
+    begin;
+      class MarshalMain; attr_reader :x; def initialize(x) = @x = x; end
+      assert_equal 1, Marshal.load(Marshal.dump(MarshalMain.new(1))).x
+      box = Ruby::Box.new
+      assert_equal 2, box.eval("class MarshalBox; attr_reader :x; def initialize(x) = @x = x; end; Marshal.load(Marshal.dump(MarshalBox.new(2))).x")
+      assert_raise(ArgumentError) { Marshal.load(box.eval("Marshal.dump(MarshalBox.new(3))")) }
+
+      MAIN_ONLY = :main
+      iseq = RubyVM::InstructionSequence.compile("MAIN_ONLY")
+      assert_equal :main, iseq.eval
+      box.const_set(:ISQ, iseq)
+      assert_raise(ArgumentError) { box.eval("ISQ.eval") }
+      fresh = RubyVM::InstructionSequence.compile("MAIN_ONLY = :box; MAIN_ONLY")
+      box.const_set(:FRESH, fresh)
+      assert_equal :box, box.eval("FRESH.eval")
+      assert_raise(ArgumentError) { fresh.eval }
+    end;
+  end
 end

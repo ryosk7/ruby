@@ -722,6 +722,7 @@ load_iseq_eval(rb_execution_context_t *ec, VALUE fname)
     const rb_box_t *box = rb_loading_box();
     const rb_iseq_t *iseq = rb_iseq_load_iseq(fname);
 
+    if (iseq) rb_iseq_bind_box(iseq, box); /* an iseq from the load_iseq hook */
     if (!iseq) {
         rb_execution_context_t *ec = GET_EC();
         VALUE v = rb_vm_push_frame_fname(ec, fname);

@@ -377,6 +377,7 @@ rb_iseq_mark_and_move(rb_iseq_t *iseq, bool reference_updating)
         rb_iseq_mark_and_move_each_body_value(iseq, reference_updating ? ISEQ_ORIGINAL_ISEQ(iseq) : NULL);
 
         rb_gc_mark_and_move(&body->variable.script_lines);
+        if (body->bound_box) rb_gc_mark_and_move(&body->bound_box);
         rb_gc_mark_and_move(&body->location.label);
         rb_gc_mark_and_move(&body->location.base_label);
         rb_gc_mark_and_move(&body->location.pathobj);
@@ -2038,6 +2039,21 @@ rb_iseqw_to_iseq(VALUE iseqw)
  *
  *      RubyVM::InstructionSequence.compile("1 + 2").eval #=> 3
  */
+void
+rb_iseq_bind_box(const rb_iseq_t *iseq, const rb_box_t *box)
+{
+    struct rb_iseq_constant_body *body = ISEQ_BODY(iseq);
+    VALUE box_object;
+
+    if (!rb_box_available() || !box || !RTEST(box_object = box->box_object)) return;
+    if (!body->bound_box) {
+        RB_OBJ_WRITE(iseq, &body->bound_box, box_object);
+    }
+    else if (body->bound_box != box_object) {
+        rb_raise(rb_eArgError, "the InstructionSequence was evaluated in another Ruby::Box");
+    }
+}
+
 static VALUE
 iseqw_eval(VALUE self)
 {
@@ -2045,6 +2061,7 @@ iseqw_eval(VALUE self)
     if (0 == ISEQ_BODY(iseq)->iseq_size) {
         rb_raise(rb_eTypeError, "attempt to evaluate dummy InstructionSequence");
     }
+    rb_iseq_bind_box(iseq, rb_current_box());
     return rb_iseq_eval(iseq, rb_current_box());
 }
 

@@ -3225,6 +3225,34 @@ rb_vm_current_box(const rb_execution_context_t *ec)
     return current_box_on_cfp(ec, ec->cfp);
 }
 
+static bool
+builtin_ruby_frame_p(const rb_control_frame_t *cfp)
+{
+    VALUE path = rb_iseq_path(cfp->iseq);
+    return RB_TYPE_P(path, T_STRING) && RSTRING_LEN(path) > 10 && memcmp(RSTRING_PTR(path), "<internal:", 10) == 0;
+}
+
+const rb_box_t *
+rb_box_of_caller(void)
+{
+    const rb_execution_context_t *ec = GET_EC();
+    const rb_control_frame_t *cfp, *end_cfp = RUBY_VM_END_CONTROL_FRAME(ec);
+
+    if (!rb_box_available()) return rb_current_box();
+    for (cfp = ec->cfp; RUBY_VM_VALID_CONTROL_FRAME_P(cfp, end_cfp); cfp = RUBY_VM_PREVIOUS_CONTROL_FRAME(cfp)) {
+        if (!VM_FRAME_RUBYFRAME_P(cfp) || builtin_ruby_frame_p(cfp)) continue;
+        return current_box_on_cfp(ec, cfp);
+    }
+    return rb_current_box();
+}
+
+VALUE
+rb_box_call_in(const rb_box_t *box, VALUE (*func)(VALUE, VALUE), VALUE arg1, VALUE arg2)
+{
+    if (!box || box == rb_current_box()) return func(arg1, arg2);
+    return rb_vm_call_cfunc_in_box(Qnil, func, arg1, arg2, rb_str_new_cstr("<internal:box>"), box);
+}
+
 /* The box of a Ruby-level frame, or NULL when the frame does not carry one. */
 static const rb_box_t *
 box_of_ruby_frame(const rb_control_frame_t *cfp)

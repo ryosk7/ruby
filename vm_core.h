@@ -405,6 +405,10 @@ typedef VALUE (*rb_zjit_func_t)(struct rb_execution_context_struct *, struct rb_
 struct rb_iseq_constant_body {
     enum rb_iseq_type type;
 
+    /* The Ruby::Box object this top-level iseq was first evaluated in, or 0: its inline caches belong to that box,
+     * so it is never evaluated in another (B6). */
+    VALUE bound_box;
+
     unsigned int iseq_size;
     VALUE *iseq_encoded; /* encoded iseq (insn addr and operands) */
 
