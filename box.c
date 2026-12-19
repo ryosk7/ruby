@@ -664,6 +664,21 @@ box_main_to_s(VALUE obj)
     return rb_str_new2("main");
 }
 
+/* The private methods of the main object (define_method, include, public, private, ruby2_keywords, using), as the
+ * root box's top self has them. */
+static void
+box_copy_main_methods(VALUE top_self)
+{
+    static const char *const names[] = {"define_method", "include", "public", "private", "ruby2_keywords", "using", NULL};
+    VALUE from = rb_singleton_class(GET_VM()->root_box->top_self), to = rb_singleton_class(top_self);
+    const char *const *n;
+
+    for (n = names; *n; n++) {
+        const rb_method_entry_t *me = rb_method_entry(from, rb_intern(*n));
+        if (me) rb_method_entry_set(to, rb_intern(*n), me, METHOD_VISI_PRIVATE);
+    }
+}
+
 static void
 box_entry_initialize(rb_box_t *box)
 {
@@ -676,6 +691,7 @@ box_entry_initialize(rb_box_t *box)
     box->top_self = rb_obj_alloc(rb_cObject);
     rb_define_singleton_method(box->top_self, "to_s", box_main_to_s, 0);
     rb_define_alias(rb_singleton_class(box->top_self), "inspect", "to_s");
+    box_copy_main_methods(box->top_self);
     box->load_path = rb_ary_dup(master->load_path);
     box->expanded_load_path = rb_ary_dup(master->expanded_load_path);
     box->load_path_snapshot = rb_ary_new();
@@ -919,17 +935,19 @@ rb_get_box_object(rb_box_t *box)
 }
 
 /* Removes the handles to other boxes from the view of a restricted box. Runs inside that box. */
+static VALUE rb_box_eval(VALUE box_value, VALUE str);
+
 static VALUE
-box_hide_handles(VALUE _a, VALUE _b)
+box_hide_handles(VALUE b, VALUE _b)
 {
     rb_const_remove(rb_cBox, rb_intern("ROOT"));
     rb_const_remove(rb_cBox, rb_intern("MAIN"));
     /* The process environment is not the box's: a box starts with an empty environment of its own. */
     rb_const_remove(rb_cObject, rb_intern("ENV"));
     rb_const_set(rb_cObject, rb_intern("ENV"), rb_hash_new());
-    /* The main box's TOPLEVEL_BINDING would evaluate code in the main box: the box gets its own top-level scope. */
+    /* The main box's TOPLEVEL_BINDING would evaluate code in the main box: the box gets its own (b). */
     rb_const_remove(rb_cObject, rb_intern("TOPLEVEL_BINDING"));
-    rb_const_set(rb_cObject, rb_intern("TOPLEVEL_BINDING"), rb_binding_new());
+    rb_const_set(rb_cObject, rb_intern("TOPLEVEL_BINDING"), b);
     return Qnil;
 }
 
@@ -1038,7 +1056,9 @@ box_initialize(int argc, VALUE *argv, VALUE box_value)
         }
         ruby_box_restricted_exist = true;
         box->is_restricted = true;
-        rb_vm_call_cfunc_in_box(box->top_self, box_hide_handles, Qnil, Qnil,
+        /* The box's top-level binding: its own top self, at its top level, as Box#eval runs code. */
+        VALUE toplevel = rb_box_eval(box_value, rb_str_new_cstr("binding"));
+        rb_vm_call_cfunc_in_box(box->top_self, box_hide_handles, toplevel, Qnil,
                                 rb_str_new_cstr("<main>"), (const rb_box_t *)box);
     }
 

@@ -1322,6 +1322,8 @@ class TestBox < Test::Unit::TestCase
       assert_raise(NameError) { box.eval("TOPLEVEL_BINDING.eval('SEALED_SECRET')") }
       box.eval("TOPLEVEL_BINDING.local_variable_set(:sealed_local, 1)")
       assert_not_include TOPLEVEL_BINDING.local_variables, :sealed_local
+      assert_equal true, box.eval("TOPLEVEL_BINDING.receiver.equal?(self)")
+      assert_equal 1, box.eval("TOPLEVEL_BINDING.eval('define_method(:top_dm) { 1 }; top_dm')")
       assert_raise(SecurityError) { box.eval("Regexp.timeout = 1") }
       assert_raise(SecurityError) { box.eval("srand(1)") }
     end;
