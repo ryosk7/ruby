@@ -357,4 +357,28 @@ End
       ObjectSpace.each_object { |o| list << Object.new }
     End
   end
+
+  def test_watch_writes
+    a = [1, [2, 3]]
+    h = { "k" => +"v" }
+    s = +"str"
+    klass = Class.new { def initialize = @v = 1; attr_writer :v; def bump = @v = 2 }
+    c = klass.new
+    o = Struct.new(:x).new([1])
+    set = Set[1]
+    frozen = [1].freeze
+    untouched = [+"u"]
+    written = ObjectSpace.watch_writes([a, h, s, c, o, set, frozen, untouched]) do
+      a[1] << 4; h["k"] << "w"; s.upcase!; c.bump; o.x << 2; set << 2
+      untouched.dup << 1; untouched.first.dup << "x"
+    end
+    assert_equal [true, true, true, true, true, true, false, false], written
+    assert_equal [true], ObjectSpace.watch_writes([c]) { c.v = 3 }
+    assert_equal [true], ObjectSpace.watch_writes([a]) { GC.start; a << 9 }
+    assert_equal [false], ObjectSpace.watch_writes([a]) { }
+    assert_equal [true], ObjectSpace.watch_writes([a]) { a << 1; a << 2 }
+    assert_raise(RuntimeError) { ObjectSpace.watch_writes([a]) { ObjectSpace.watch_writes([h]) { } } }
+    assert_equal [true], ObjectSpace.watch_writes([h]) { h["n"] = 1 }
+  end
+
 end

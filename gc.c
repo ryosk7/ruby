@@ -4513,6 +4513,142 @@ gc_disable(rb_execution_context_t *ec, VALUE _)
     return rb_gc_disable();
 }
 
+/*
+ * B8: ObjectSpace.watch_writes(roots) { ... } -> [true or false per root]
+ *
+ * Says which roots had an object reachable from them written while the block ran: the object itself, an element,
+ * an instance variable, a character of a string, at any depth. The objects reachable when the block starts are
+ * marked with RUBY_FL_WATCHED; rb_check_frozen, which every mutation calls, sees the flag. The walk stops at
+ * classes, modules and the VM's internal objects, and at frozen objects' own state, which cannot be written.
+ */
+struct watch_writes {
+    VALUE visited; /* identity Hash of the watched objects (it keeps them alive and in place) */
+    VALUE hits;    /* identity Hash of the watched objects written */
+    VALUE stack;
+    VALUE roots;
+};
+static struct watch_writes *active_watch;
+
+static bool
+watch_walk_p(VALUE obj)
+{
+    if (RB_SPECIAL_CONST_P(obj) || !RBASIC_CLASS(obj)) return false;
+    switch (BUILTIN_TYPE(obj)) {
+      case T_OBJECT: case T_ARRAY: case T_HASH: case T_STRING: case T_STRUCT:
+        return true;
+      case T_DATA:
+        return rb_obj_is_kind_of(obj, rb_cSet);
+      default:
+        return false;
+    }
+}
+
+static void
+watch_push_i(VALUE child, void *ptr)
+{
+    struct watch_writes *w = ptr;
+    if (watch_walk_p(child) && NIL_P(rb_hash_lookup2(w->visited, child, Qnil))) rb_ary_push(w->stack, child);
+}
+
+/* Calls found(obj) for each object reachable from root, once; stops when it returns true. */
+static bool
+watch_each(struct watch_writes *w, VALUE seen, VALUE root, bool (*found)(struct watch_writes *, VALUE))
+{
+    VALUE visited = w->visited;
+    bool hit = false;
+
+    w->visited = seen;
+    rb_ary_clear(w->stack);
+    if (watch_walk_p(root)) rb_ary_push(w->stack, root);
+    while (!hit && RARRAY_LEN(w->stack) > 0) {
+        VALUE obj = rb_ary_pop(w->stack);
+        if (!NIL_P(rb_hash_lookup2(seen, obj, Qnil))) continue;
+        rb_hash_aset(seen, obj, Qtrue);
+        hit = found(w, obj);
+        rb_objspace_reachable_objects_from(obj, watch_push_i, w);
+    }
+    w->visited = visited;
+    return hit;
+}
+
+static bool
+watch_mark(struct watch_writes *w, VALUE obj)
+{
+    if (!RB_OBJ_FROZEN_RAW(obj)) RB_FL_SET_RAW(obj, RUBY_FL_WATCHED);
+    return false;
+}
+
+static bool
+watch_hit_p(struct watch_writes *w, VALUE obj)
+{
+    return !NIL_P(rb_hash_lookup2(w->hits, obj, Qnil));
+}
+
+void
+rb_obj_watched_write(VALUE obj)
+{
+    RB_FL_UNSET_RAW(obj, RUBY_FL_WATCHED);
+    if (active_watch && !NIL_P(rb_hash_lookup2(active_watch->visited, obj, Qnil))) {
+        rb_hash_aset(active_watch->hits, obj, Qtrue);
+    }
+}
+
+static VALUE
+watch_body(VALUE ptr)
+{
+    struct watch_writes *w = (struct watch_writes *)ptr;
+    long i;
+
+    for (i = 0; i < RARRAY_LEN(w->roots); i++) watch_each(w, w->visited, RARRAY_AREF(w->roots, i), watch_mark);
+    active_watch = w;
+    return rb_yield(Qnil);
+}
+
+static int
+watch_unmark_i(VALUE obj, VALUE val, VALUE arg)
+{
+    RB_FL_UNSET_RAW(obj, RUBY_FL_WATCHED);
+    return ST_CONTINUE;
+}
+
+static VALUE
+watch_ensure(VALUE ptr)
+{
+    struct watch_writes *w = (struct watch_writes *)ptr;
+    active_watch = NULL;
+    rb_hash_foreach(w->visited, watch_unmark_i, Qnil);
+    return Qnil;
+}
+
+static VALUE
+os_watch_writes(VALUE self, VALUE roots)
+{
+    struct watch_writes w;
+    VALUE result;
+    long i;
+
+    rb_need_block();
+    roots = rb_Array(roots);
+    if (active_watch) rb_raise(rb_eRuntimeError, "ObjectSpace.watch_writes is already running");
+    w.visited = rb_ident_hash_new();
+    w.hits = rb_ident_hash_new();
+    w.stack = rb_ary_hidden_new(0);
+    w.roots = roots;
+    rb_ensure(watch_body, (VALUE)&w, watch_ensure, (VALUE)&w);
+
+    result = rb_ary_new_capa(RARRAY_LEN(roots));
+    for (i = 0; i < RARRAY_LEN(roots); i++) {
+        bool hit = RHASH_SIZE(w.hits) > 0 &&
+                   watch_each(&w, rb_ident_hash_new(), RARRAY_AREF(roots, i), watch_hit_p);
+        rb_ary_push(result, RBOOL(hit));
+    }
+    RB_GC_GUARD(w.visited);
+    RB_GC_GUARD(w.hits);
+    RB_GC_GUARD(w.stack);
+    RB_GC_GUARD(roots);
+    return result;
+}
+
 // TODO: think about moving ruby_gc_set_params into Init_heap or Init_gc
 void
 ruby_gc_set_params(void)
@@ -5584,6 +5720,7 @@ Init_GC(void)
     rb_define_module_function(rb_mObjSpace, "undefine_finalizer", undefine_final, 1);
 
     rb_define_module_function(rb_mObjSpace, "_id2ref", os_id2ref, 1);
+    rb_define_module_function(rb_mObjSpace, "watch_writes", os_watch_writes, 1);
 
     rb_vm_register_special_exception(ruby_error_nomemory, rb_eNoMemError, "failed to allocate memory");
 

@@ -2686,7 +2686,7 @@ rb_check_lockedtmp(VALUE str)
 
 // If none of these flags are set, we know we have an modifiable string.
 // If any is set, we need to do more detailed checks.
-#define STR_UNMODIFIABLE_MASK (FL_FREEZE | STR_TMPLOCK | STR_CHILLED)
+#define STR_UNMODIFIABLE_MASK (FL_FREEZE | STR_TMPLOCK | STR_CHILLED | RUBY_FL_WATCHED)
 static inline void
 str_modifiable(VALUE str)
 {
