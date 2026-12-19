@@ -1957,6 +1957,12 @@ class TestBox < Test::Unit::TestCase
       box.eval("Thread.main[:k] = 1; Ractor[:k] = 1")
       assert_nil Thread.main[:k]
       assert_nil Ractor[:k]
+      SEALED_SECRET = 1
+      assert_raise(NameError) { box.eval("TOPLEVEL_BINDING.eval('SEALED_SECRET')") }
+      box.eval("TOPLEVEL_BINDING.local_variable_set(:sealed_local, 1)")
+      assert_not_include TOPLEVEL_BINDING.local_variables, :sealed_local
+      assert_raise(SecurityError) { box.eval("Regexp.timeout = 1") }
+      assert_raise(SecurityError) { box.eval("srand(1)") }
     end;
   end
 
