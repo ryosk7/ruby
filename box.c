@@ -495,11 +495,29 @@ rb_box_stat(const rb_box_t *box, VALUE path, struct stat *st, bool follow)
 /* Extensions of the standard library a restricted box may load: none of them reaches files, processes, other
  * objects or native code except through the gated Ruby API. */
 static const char *const box_extension_allowlist[] = {
-    "cgi/escape", "date_core", "digest", "digest/bubblebabble", "digest/md5", "digest/rmd160", "digest/sha1",
+    "bigdecimal", "cgi/escape", "date_core", "digest", "digest/bubblebabble", "digest/md5", "digest/rmd160", "digest/sha1",
     "digest/sha2", "erb/escape", "fcntl", "io/nonblock", "io/wait", "json/ext/generator", "json/ext/parser",
-    "monitor", "psych", "rbconfig/sizeof", "ripper", "socket", "stringio", "strscan", "zlib",
+    "monitor", "nkf", "prism/prism", "psych", "racc/cparse", "rbconfig/sizeof", "ripper", "socket", "stringio",
+    "strscan", "zlib",
     NULL
 };
+
+/* An extension of an installed gem, "extensions/<platform>/<api>/<gem>-<version>/name.so" below a gem directory, by
+ * its feature name "name.so"; any other path as it is. */
+static VALUE
+box_gem_extension(VALUE rel)
+{
+    const char *p = RSTRING_PTR(rel), *q = p;
+    int i;
+
+    if (strncmp(p, "extensions/", 11) != 0) return rel;
+    for (i = 0; i < 4; i++) {
+        q = strchr(q, '/');
+        if (!q) return rel;
+        q++;
+    }
+    return rb_str_new_cstr(q);
+}
 
 static bool
 box_extension_allowed_p(VALUE rel)
@@ -524,6 +542,11 @@ rb_box_check_load(const rb_box_t *box, VALUE path, int type)
     long i;
 
     if (!box) return;
+    /* A statically linked extension is code already in the binary, named as "name.so". */
+    if (type == 's' && RSTRING_PTR(path)[0] != '/' && rb_static_ext_p(RSTRING_PTR(path))) {
+        if (box_extension_allowed_p(path)) return;
+        goto deny;
+    }
     real = rb_check_realpath(Qnil, path, NULL);
     if (NIL_P(real)) goto deny;
     box_init_stdlib_roots();
@@ -531,7 +554,7 @@ rb_box_check_load(const rb_box_t *box, VALUE path, int type)
         rel = box_below(real, RARRAY_AREF(box_stdlib_roots, i));
         if (NIL_P(rel)) continue;
         if (type == 'r' && RSTRING_LEN(rel) > 3 && strcmp(RSTRING_END(rel) - 3, ".rb") == 0) return;
-        if (type == 's' && box_extension_allowed_p(rel)) return;
+        if (type == 's' && box_extension_allowed_p(box_gem_extension(rel))) return;
     }
     rel = box_below(real, box->policy.project);
     if (type == 'r' && !NIL_P(rel) && RSTRING_LEN(rel) > 5 && memcmp(RSTRING_PTR(rel), ".rax/", 5) == 0) return;

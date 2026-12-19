@@ -1849,6 +1849,9 @@ ruby_opt_init(ruby_cmdline_options_t *opt)
      * (including RubyGems, written in Ruby) in those boxes themselves
      */
     if (rb_box_available()) {
+        /* Prism's extension is linked into Ruby (the parser) and can be initialized once per process: Prism is
+         * loaded in the root box, before any other box exists, so every box sees it as builtin. */
+        rb_require("prism");
         rb_initialize_mandatory_boxes();
     }
 
