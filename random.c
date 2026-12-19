@@ -63,6 +63,7 @@
 #endif
 
 #include "internal.h"
+#include "internal/box.h"
 #include "internal/array.h"
 #include "internal/compilers.h"
 #include "internal/numeric.h"
@@ -992,6 +993,7 @@ rand_mt_get_bytes(rb_random_t *rnd, void *ptr, size_t n)
 static VALUE
 rb_f_srand(int argc, VALUE *argv, VALUE obj)
 {
+    rb_box_check("srand");
     VALUE seed, old;
     rb_random_mt_t *r = default_mt();
 

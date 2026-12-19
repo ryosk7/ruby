@@ -16,6 +16,7 @@
 #include "encindex.h"
 #include "hrtime.h"
 #include "internal.h"
+#include "internal/box.h"
 #include "internal/encoding.h"
 #include "internal/hash.h"
 #include "internal/imemo.h"
@@ -4770,6 +4771,7 @@ rb_reg_s_timeout_get(VALUE dummy)
 static VALUE
 rb_reg_s_timeout_set(VALUE dummy, VALUE timeout)
 {
+    rb_box_check("Regexp.timeout=");
     rb_ractor_ensure_main_ractor("can not access Regexp.timeout from non-main Ractors");
 
     set_timeout(&rb_reg_match_time_limit, timeout);

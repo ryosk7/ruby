@@ -753,6 +753,9 @@ box_hide_handles(VALUE _a, VALUE _b)
     /* The process environment is not the box's: a box starts with an empty environment of its own. */
     rb_const_remove(rb_cObject, rb_intern("ENV"));
     rb_const_set(rb_cObject, rb_intern("ENV"), rb_hash_new());
+    /* The main box's TOPLEVEL_BINDING would evaluate code in the main box: the box gets its own top-level scope. */
+    rb_const_remove(rb_cObject, rb_intern("TOPLEVEL_BINDING"));
+    rb_const_set(rb_cObject, rb_intern("TOPLEVEL_BINDING"), rb_binding_new());
     return Qnil;
 }
 
@@ -852,7 +855,7 @@ box_initialize(int argc, VALUE *argv, VALUE box_value)
         }
         ruby_box_restricted_exist = true;
         box->is_restricted = true;
-        rb_vm_call_cfunc_in_box(Qnil, box_hide_handles, Qnil, Qnil,
+        rb_vm_call_cfunc_in_box(box->top_self, box_hide_handles, Qnil, Qnil,
                                 rb_str_new_cstr("<restricted box>"), (const rb_box_t *)box);
     }
 
