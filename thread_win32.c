@@ -613,6 +613,13 @@ native_thread_init_stack(rb_thread_t *th, void *local_in_parent_frame)
     th->ec->machine.stack_maxsize = size - space;
 }
 
+/* Restricted boxes are not built on Windows: a thread's CPU time is never read, so a budget fails closed. */
+static bool
+box_thread_cpu(rb_thread_t *th, double *seconds)
+{
+    return false;
+}
+
 static void
 native_thread_destroy_atfork(struct rb_native_thread *nt)
 {

@@ -1868,6 +1868,38 @@ native_thread_assign(struct rb_native_thread *nt, rb_thread_t *th)
     th->nt = nt;
 }
 
+/* The CPU time a native thread has used, in seconds: Mach's thread_info on macOS, which has no
+ * pthread_getcpuclockid, and the thread's CPU clock elsewhere. Used for restricted boxes' CPU budgets. */
+#ifdef __APPLE__
+# include <mach/mach.h>
+#endif
+static bool
+box_thread_cpu(rb_thread_t *th, double *seconds)
+{
+    if (!th->nt) return false;
+#ifdef __APPLE__
+    {
+        thread_basic_info_data_t info;
+        mach_msg_type_number_t count = THREAD_BASIC_INFO_COUNT;
+        mach_port_t port = pthread_mach_thread_np(th->nt->thread_id);
+        if (port == MACH_PORT_NULL) return false;
+        if (thread_info(port, THREAD_BASIC_INFO, (thread_info_t)&info, &count) != KERN_SUCCESS) return false;
+        *seconds = info.user_time.seconds + info.user_time.microseconds / 1e6 +
+                   info.system_time.seconds + info.system_time.microseconds / 1e6;
+        return true;
+    }
+#else
+    {
+        clockid_t clock;
+        struct timespec ts;
+        if (pthread_getcpuclockid(th->nt->thread_id, &clock) != 0) return false;
+        if (clock_gettime(clock, &ts) != 0) return false;
+        *seconds = ts.tv_sec + ts.tv_nsec / 1e9;
+        return true;
+    }
+#endif
+}
+
 static void
 native_thread_destroy_atfork(struct rb_native_thread *nt)
 {
