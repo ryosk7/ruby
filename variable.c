@@ -535,6 +535,7 @@ struct rb_global_variable {
     struct trace_var *trace;
     bool box_ready;
     bool box_dynamic;
+    ID box_key;     /* the key of the variable in a box's gvar_tbl: the same for all its aliases */
 };
 
 struct rb_global_entry {
@@ -619,6 +620,14 @@ rb_gvar_box_ready(const char *name)
     entry->var->box_ready = true;
 }
 
+/* name is another name of key in boxes: a box keeps one value for both (as for $> and $stdout). */
+void
+rb_gvar_box_key(const char *name, const char *key)
+{
+    struct rb_global_entry *entry = rb_find_global_entry(rb_intern(name));
+    entry->var->box_key = rb_intern(key);
+}
+
 void
 rb_gvar_box_dynamic(const char *name)
 {
@@ -655,6 +664,7 @@ rb_global_entry(ID id)
             var->trace = 0;
             var->box_ready = false;
             var->box_dynamic = false;
+            var->box_key = id;
             rb_id_table_insert(rb_global_tbl, id, (VALUE)entry);
         }
     }
@@ -1030,7 +1040,7 @@ rb_gvar_set(ID id, VALUE val)
 
         if (gvar_use_box_tbl(box, entry)) {
             use_box_tbl = true;
-            rb_hash_aset(box->gvar_tbl, rb_id2sym(entry->id), val);
+            rb_hash_aset(box->gvar_tbl, rb_id2sym(entry->var->box_key), val);
             retval = val;
             // TODO: think about trace
         }
@@ -1064,7 +1074,7 @@ rb_gvar_get(ID id)
         if (gvar_use_box_tbl(box, entry)) {
             use_box_tbl = true;
             gvars = box->gvar_tbl;
-            key = rb_id2sym(entry->id);
+            key = rb_id2sym(var->box_key);
             if (RTEST(rb_hash_has_key(gvars, key))) { // this gvar is already cached
                 retval = rb_hash_aref(gvars, key);
             }
