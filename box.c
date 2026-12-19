@@ -25,6 +25,12 @@
 #include "builtin.h"
 
 #include <stdio.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#ifdef __linux__
+# include <sys/syscall.h>
+# include <linux/openat2.h>
+#endif
 
 #ifdef HAVE_FCNTL_H
 #include <fcntl.h>
@@ -116,6 +122,288 @@ rb_box_ractor_locals(const rb_box_t *box)
 {
     if (NIL_P(box->ractor_locals)) ((rb_box_t *)box)->ractor_locals = rb_hash_new();
     return box->ractor_locals;
+}
+
+void
+rb_box_check_capability(const char *what)
+{
+    rb_box_check(what);
+}
+
+/* --- System gates: paths ------------------------------------------------------------------------------------- */
+
+/*
+ * The standard library's roots: the root box's load path when the first restricted box is made, which the host
+ * chose. A restricted box may read below them and load from them, besides its project.
+ */
+#define BOX_STDLIB_ROOTS_MAX 32
+static VALUE box_stdlib_roots = Qnil;   /* frozen array of real paths */
+static int box_stdlib_fds[BOX_STDLIB_ROOTS_MAX];
+
+static int
+box_openat2(int dirfd, const char *rel, int flags, mode_t mode)
+{
+#ifdef __linux__
+    struct open_how how;
+    int fd;
+
+    memset(&how, 0, sizeof(how));
+    how.flags = (unsigned long long)(flags | O_CLOEXEC);
+# ifdef O_TMPFILE
+    if (flags & (O_CREAT | O_TMPFILE)) how.mode = mode;
+# else
+    if (flags & O_CREAT) how.mode = mode;
+# endif
+    how.resolve = RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS;
+    do {
+        fd = (int)syscall(SYS_openat2, dirfd, rel, &how, sizeof(how));
+    } while (fd < 0 && errno == EAGAIN);
+    return fd;
+#else
+    errno = ENOSYS; /* fails closed until a beneath-only open exists here */
+    return -1;
+#endif
+}
+
+static void
+box_init_stdlib_roots(void)
+{
+    VALUE load_path, roots;
+    long i;
+
+    if (!NIL_P(box_stdlib_roots)) return;
+    load_path = rb_root_box()->load_path;
+    roots = rb_ary_new();
+    for (i = 0; i < RARRAY_LEN(load_path) && RARRAY_LEN(roots) < BOX_STDLIB_ROOTS_MAX; i++) {
+        VALUE entry = rb_check_string_type(RARRAY_AREF(load_path, i)), real;
+        int fd;
+        if (NIL_P(entry)) continue;
+        real = rb_check_realpath(Qnil, entry, NULL);
+        if (NIL_P(real)) continue;
+        fd = open(RSTRING_PTR(real), O_PATH | O_DIRECTORY | O_CLOEXEC);
+        if (fd < 0) continue;
+        box_stdlib_fds[RARRAY_LEN(roots)] = fd;
+        rb_ary_push(roots, rb_str_new_frozen(real));
+    }
+    box_stdlib_roots = rb_ary_freeze(roots);
+    rb_gc_register_mark_object(box_stdlib_roots);
+}
+
+/* The part of abs below root, "." for root itself, or Qnil when abs is not under root. */
+static VALUE
+box_below(VALUE abs, VALUE root)
+{
+    long al = RSTRING_LEN(abs), rl = RSTRING_LEN(root);
+    const char *a = RSTRING_PTR(abs), *r = RSTRING_PTR(root);
+
+    if (al == rl && memcmp(a, r, rl) == 0) return rb_str_new_cstr(".");
+    if (rl == 1 && r[0] == '/' && a[0] == '/') return rb_str_new(a + 1, al - 1);
+    if (al > rl && memcmp(a, r, rl) == 0 && a[rl] == '/') return rb_str_new(a + rl + 1, al - rl - 1);
+    return Qnil;
+}
+
+static bool
+box_git_p(VALUE rel)
+{
+    const char *p = RSTRING_PTR(rel);
+    long n = RSTRING_LEN(rel);
+    return n >= 4 && memcmp(p, ".git", 4) == 0 && (n == 4 || p[4] == '/');
+}
+
+/* Resolves path to a root descriptor and a path below it. */
+static bool
+box_resolve(const rb_box_t *box, VALUE path, bool write, int *dirfd, VALUE *rel)
+{
+    VALUE abs;
+
+    FilePathValue(path);
+    abs = rb_file_expand_path(path, box->policy.project);
+    *rel = box_below(abs, box->policy.project);
+    if (!NIL_P(*rel)) {
+        if (write && box_git_p(*rel)) {
+            errno = EACCES;
+            return false;
+        }
+        *dirfd = box->policy.project_fd;
+        return true;
+    }
+    if (!write) {
+        long i;
+        box_init_stdlib_roots();
+        for (i = 0; i < RARRAY_LEN(box_stdlib_roots); i++) {
+            *rel = box_below(abs, RARRAY_AREF(box_stdlib_roots, i));
+            if (!NIL_P(*rel)) {
+                *dirfd = box_stdlib_fds[i];
+                return true;
+            }
+        }
+    }
+    errno = EACCES;
+    return false;
+}
+
+static bool
+box_write_flags_p(int flags)
+{
+    return (flags & (O_WRONLY | O_RDWR | O_CREAT | O_TRUNC | O_APPEND)) != 0;
+}
+
+int
+rb_box_open(const rb_box_t *box, VALUE path, int flags, mode_t mode)
+{
+    int dirfd;
+    VALUE rel;
+    if (!box_resolve(box, path, box_write_flags_p(flags), &dirfd, &rel)) return -1;
+    return box_openat2(dirfd, RSTRING_PTR(rel), flags, mode);
+}
+
+bool
+rb_box_path_reachable_p(const rb_box_t *box, VALUE path, bool write)
+{
+    int dirfd;
+    VALUE rel;
+    return box_resolve(box, path, write, &dirfd, &rel);
+}
+
+int
+rb_box_parent(const rb_box_t *box, VALUE path, bool write, VALUE *leaf)
+{
+    int dirfd;
+    VALUE rel, dir;
+    const char *p, *slash;
+
+    if (!box_resolve(box, path, write, &dirfd, &rel)) return -1;
+    p = RSTRING_PTR(rel);
+    slash = strrchr(p, '/');
+    if (slash) {
+        dir = rb_str_new(p, slash - p);
+        *leaf = rb_str_new_cstr(slash + 1);
+    }
+    else {
+        dir = rb_str_new_cstr(".");
+        *leaf = rel;
+    }
+    p = RSTRING_PTR(*leaf);
+    if (!*p || strcmp(p, ".") == 0 || strcmp(p, "..") == 0) {
+        errno = EACCES;
+        return -1;
+    }
+    return box_openat2(dirfd, RSTRING_PTR(dir), O_PATH | O_DIRECTORY, 0);
+}
+
+int
+rb_box_at(const rb_box_t *box, VALUE path, bool write, int (*op)(int dirfd, const char *leaf, void *arg), void *arg)
+{
+    VALUE leaf;
+    int fd = rb_box_parent(box, path, write, &leaf), r, e;
+    if (fd < 0) return -1;
+    r = op(fd, RSTRING_PTR(leaf), arg);
+    e = errno;
+    close(fd);
+    errno = e;
+    RB_GC_GUARD(leaf);
+    return r;
+}
+
+/* The working directory of the gated box, which is its project, or nil when no box is gated. */
+VALUE
+rb_box_gated_cwd(void)
+{
+    const rb_box_t *box = rb_box_gated();
+    return box ? box->policy.project : Qnil;
+}
+
+int
+rb_box_access(const rb_box_t *box, VALUE path, int mode, bool effective)
+{
+#if defined(__linux__) && defined(SYS_faccessat2)
+    int fd = rb_box_open(box, path, O_PATH, 0), r, e;
+    if (fd < 0) return -1;
+    r = (int)syscall(SYS_faccessat2, fd, "", mode, AT_EMPTY_PATH | (effective ? AT_EACCESS : 0));
+    e = errno;
+    close(fd);
+    errno = e;
+    return r;
+#else
+    errno = ENOSYS;
+    return -1;
+#endif
+}
+
+int
+rb_box_stat(const rb_box_t *box, VALUE path, struct stat *st, bool follow)
+{
+    int fd, r, e;
+    VALUE leaf;
+
+    if (!follow) {
+        fd = rb_box_parent(box, path, false, &leaf);
+        if (fd < 0 && errno == EACCES && rb_box_path_reachable_p(box, path, false)) follow = true; /* a root itself */
+        else if (fd < 0) return -1;
+        else {
+            r = fstatat(fd, RSTRING_PTR(leaf), st, AT_SYMLINK_NOFOLLOW);
+            e = errno;
+            close(fd);
+            errno = e;
+            return r;
+        }
+    }
+    fd = rb_box_open(box, path, O_PATH, 0);
+    if (fd < 0) return -1;
+    r = fstat(fd, st);
+    e = errno;
+    close(fd);
+    errno = e;
+    return r;
+}
+
+/* --- System gates: code loading ------------------------------------------------------------------------------- */
+
+/* Extensions of the standard library a restricted box may load: none of them reaches files, processes, other
+ * objects or native code except through the gated Ruby API. */
+static const char *const box_extension_allowlist[] = {
+    "cgi/escape", "date_core", "digest", "digest/bubblebabble", "digest/md5", "digest/rmd160", "digest/sha1",
+    "digest/sha2", "erb/escape", "fcntl", "io/nonblock", "io/wait", "json/ext/generator", "json/ext/parser",
+    "monitor", "psych", "rbconfig/sizeof", "ripper", "socket", "stringio", "strscan", "zlib",
+    NULL
+};
+
+static bool
+box_extension_allowed_p(VALUE rel)
+{
+    const char *p = RSTRING_PTR(rel), *dot = strrchr(p, '.');
+    long n;
+    const char *const *e;
+
+    if (!dot || strcmp(dot, DLEXT) != 0) return false;
+    n = dot - p;
+    if (n > 4 && memcmp(p, "enc/", 4) == 0 && !memchr(p, '.', n)) return true; /* encodings and transcoders */
+    for (e = box_extension_allowlist; *e; e++) {
+        if ((long)strlen(*e) == n && memcmp(*e, p, n) == 0) return true;
+    }
+    return false;
+}
+
+void
+rb_box_check_load(const rb_box_t *box, VALUE path, int type)
+{
+    VALUE real, rel;
+    long i;
+
+    if (!box) return;
+    real = rb_check_realpath(Qnil, path, NULL);
+    if (NIL_P(real)) goto deny;
+    box_init_stdlib_roots();
+    for (i = 0; i < RARRAY_LEN(box_stdlib_roots); i++) {
+        rel = box_below(real, RARRAY_AREF(box_stdlib_roots, i));
+        if (NIL_P(rel)) continue;
+        if (type == 'r' && RSTRING_LEN(rel) > 3 && strcmp(RSTRING_END(rel) - 3, ".rb") == 0) return;
+        if (type == 's' && box_extension_allowed_p(rel)) return;
+    }
+    rel = box_below(real, box->policy.project);
+    if (type == 'r' && !NIL_P(rel) && RSTRING_LEN(rel) > 5 && memcmp(RSTRING_PTR(rel), ".rax/", 5) == 0) return;
+  deny:
+    rb_raise(rb_eSecurityError, "loading %"PRIsVALUE" is not allowed in a restricted Ruby::Box", path);
 }
 
 static void
@@ -246,6 +534,7 @@ box_entry_initialize(rb_box_t *box)
 
     box->is_restricted = false;
     box->policy.project = Qnil;
+    box->policy.project_fd = -1;
     box->parent = NULL;
     box->eval_thread = Qnil;
     box->ractor_locals = Qnil;
@@ -377,6 +666,7 @@ box_entry_free(void *ptr)
     }
 
     free_box_st_tables(ptr);
+    if (box->is_restricted && !box->parent && box->policy.project_fd >= 0) close(box->policy.project_fd);
     SIZED_FREE(box);
 }
 
@@ -464,6 +754,9 @@ box_hide_handles(VALUE _a, VALUE _b)
 {
     rb_const_remove(rb_cBox, rb_intern("ROOT"));
     rb_const_remove(rb_cBox, rb_intern("MAIN"));
+    /* The process environment is not the box's: a box starts with an empty environment of its own. */
+    rb_const_remove(rb_cObject, rb_intern("ENV"));
+    rb_const_set(rb_cObject, rb_intern("ENV"), rb_hash_new());
     return Qnil;
 }
 
@@ -485,6 +778,9 @@ box_set_policy(rb_box_t *box, VALUE opts)
         rb_raise(rb_eArgError, "project must be a directory: %"PRIsVALUE, values[0]);
     }
     box->policy.project = rb_str_new_frozen(project);
+    box_init_stdlib_roots();
+    box->policy.project_fd = open(RSTRING_PTR(project), O_PATH | O_DIRECTORY | O_CLOEXEC);
+    if (box->policy.project_fd < 0) rb_sys_fail_str(project);
     box->policy.cpu_seconds = NUM2DBL(values[1]);
     box->policy.memory_bytes = NUM2SIZET(values[2]);
     if (box->policy.cpu_seconds <= 0 || box->policy.memory_bytes == 0) {

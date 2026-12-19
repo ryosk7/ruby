@@ -95,6 +95,7 @@ char *strchr(char*,char);
 #include "encindex.h"
 #include "id.h"
 #include "internal.h"
+#include "internal/box.h"
 #include "internal/array.h"
 #include "internal/dir.h"
 #include "internal/encoding.h"
@@ -606,6 +607,16 @@ dir_initialize(rb_execution_context_t *ec, VALUE dir, VALUE dirname, VALUE enc)
     }
     dp->enc = fsenc;
     path = RSTRING_PTR(dirname);
+    if (rb_box_gated()) {
+        int fd = rb_box_open(rb_box_gated(), dirname, O_RDONLY | O_DIRECTORY, 0);
+        if (fd < 0 || !(dp->dir = fdopendir(fd))) {
+            int e = errno;
+            if (fd >= 0) close(fd);
+            rb_syserr_fail_path(e, orig);
+        }
+        RB_OBJ_WRITE(dir, &dp->path, orig);
+        return dir;
+    }
     dp->dir = opendir_without_gvl(path);
     if (dp->dir == NULL) {
         int e = errno;
@@ -683,6 +694,7 @@ nogvl_fdopendir(void *fd)
 static VALUE
 dir_s_for_fd(VALUE klass, VALUE fd)
 {
+    rb_box_check("Dir.for_fd");
     struct dir_data *dp;
     VALUE dir = TypedData_Make_Struct(klass, struct dir_data, &dir_data_type, dp);
 
@@ -1536,6 +1548,7 @@ chdir_path(VALUE path, bool yield_path)
 static VALUE
 dir_s_chdir(int argc, VALUE *argv, VALUE obj)
 {
+    rb_box_check("Dir.chdir");
     VALUE path = Qnil;
 
     if (rb_check_arity(argc, 0, 1) == 1) {
@@ -1652,6 +1665,7 @@ fchdir_restore(VALUE v)
 static VALUE
 dir_s_fchdir(VALUE klass, VALUE fd_value)
 {
+    rb_box_check("Dir.fchdir");
     int fd = RB_NUM2INT(fd_value);
 
     if (chdir_alone_block_p()) {
@@ -1738,6 +1752,9 @@ rb_dir_getwd_ospath_slowpath(void)
 VALUE
 rb_dir_getwd_ospath(void)
 {
+    VALUE box_cwd = rb_box_gated_cwd();
+    if (!NIL_P(box_cwd)) return box_cwd;
+
     char buf[PATH_MAX < LONG_MAX ? PATH_MAX : -1];
     char *path = getcwd(buf, PATH_MAX);
     if (!path) {
@@ -1842,6 +1859,7 @@ nogvl_chroot(void *dirname)
 static VALUE
 dir_s_chroot(VALUE dir, VALUE path)
 {
+    rb_box_check("Dir.chroot");
     path = check_dirname(path, 0);
     if (IO_WITHOUT_GVL_INT(nogvl_chroot, (void *)RSTRING_PTR(path)) == -1)
         rb_sys_fail_path(path);
@@ -1876,11 +1894,33 @@ struct makedirs_arg {
     rb_encoding *enc;
     mode_t mode;
     int base;
+    const rb_box_t *box; /* the restricted box whose gate each step goes through, or NULL */
 };
 
 static int
-makedirs_1(int base, const char *path, mode_t mode)
+box_mkdir_at(int dirfd, const char *leaf, void *mode)
 {
+    return mkdirat(dirfd, leaf, *(mode_t *)mode);
+}
+
+static int
+box_makedir_at(int dirfd, const char *leaf, void *mode)
+{
+    struct stat st;
+
+    if (mkdirat(dirfd, leaf, *(mode_t *)mode) == 0) return 0;
+    /* An existing directory is fine; a link is not followed out of the box. */
+    if (errno == EEXIST && fstatat(dirfd, leaf, &st, AT_SYMLINK_NOFOLLOW) == 0 && S_ISDIR(st.st_mode)) return 0;
+    if (errno != EEXIST) errno = EEXIST;
+    return -1;
+}
+
+static int
+makedirs_1(const struct makedirs_arg *m, const char *path, mode_t mode)
+{
+    int base = m->base;
+
+    if (m->box) return rb_box_at(m->box, rb_enc_str_new_cstr(path, m->enc), true, box_makedir_at, &mode);
 #ifdef HAVE_MKDIRAT
     int ret = mkdirat(base, path, mode);
 #else
@@ -1908,11 +1948,10 @@ nogvl_makedirs(void *ptr)
     char *path = m->path, *pend = m->pend, *p = pend;
     rb_encoding *enc = m->enc;
     mode_t mode = m->mode;
-    int base = m->base;
     const mode_t default_mode = 0777;
 
     char *root = rb_enc_path_skip_prefix_root(path, pend, enc);
-    int ret = makedirs_1(base, path, mode);
+    int ret = makedirs_1(m, path, mode);
     if (ret == 0) return (void *)0;
     while (ret != 0 && errno == ENOENT) {
         char *parent = rb_enc_path_last_separator(root, p, enc);
@@ -1920,7 +1959,7 @@ nogvl_makedirs(void *ptr)
         p = parent;
         const char sep = *p;
         *p = '\0';
-        ret = makedirs_1(base, path, default_mode);
+        ret = makedirs_1(m, path, default_mode);
         *p = sep;
     }
     while (ret == 0 && p < pend) {
@@ -1928,7 +1967,7 @@ nogvl_makedirs(void *ptr)
         p = rb_enc_path_next(p, pend, enc);
         const char sep = *p;
         *p = '\0';
-        ret = makedirs_1(base, path, p < pend ? default_mode : mode);
+        ret = makedirs_1(m, path, p < pend ? default_mode : mode);
         *p = sep;
     }
 
@@ -1957,8 +1996,10 @@ dir_s_mkdir(rb_execution_context_t *ec, VALUE self, VALUE path, VALUE vmode, VAL
             .enc = enc,
             .mode = mode,
             .base = AT_FDCWD,
+            .box = rb_box_gated(),
         };
-        r = IO_WITHOUT_GVL_INT(nogvl_makedirs, &m);
+        /* Through a box's gate each step makes Ruby objects, so it keeps the GVL. */
+        r = m.box ? (int)(VALUE)nogvl_makedirs(&m) : IO_WITHOUT_GVL_INT(nogvl_makedirs, &m);
     }
     else {
         struct mkdir_arg m = {
@@ -1967,7 +2008,12 @@ dir_s_mkdir(rb_execution_context_t *ec, VALUE self, VALUE path, VALUE vmode, VAL
             .base = AT_FDCWD,
         };
 
-        r = IO_WITHOUT_GVL_INT(nogvl_mkdir, &m);
+        if (rb_box_gated()) {
+            r = rb_box_at(rb_box_gated(), path, true, box_mkdir_at, &m.mode);
+        }
+        else {
+            r = IO_WITHOUT_GVL_INT(nogvl_mkdir, &m);
+        }
     }
 
     RB_GC_GUARD(path);
@@ -1989,7 +2035,21 @@ struct rmdirs_arg {
     char *path, *pend;
     rb_encoding *enc;
     bool ignore_parents;
+    const rb_box_t *box; /* the restricted box whose gate each step goes through, or NULL */
 };
+
+static int
+box_rmdir_at(int dirfd, const char *leaf, void *_)
+{
+    return unlinkat(dirfd, leaf, AT_REMOVEDIR);
+}
+
+static int
+rmdirs_1(const struct rmdirs_arg *m, const char *path)
+{
+    if (m->box) return rb_box_at(m->box, rb_enc_str_new_cstr(path, m->enc), true, box_rmdir_at, NULL);
+    return rmdir(path);
+}
 
 static void *
 nogvl_rmdirs(void *ptr)
@@ -1998,13 +2058,13 @@ nogvl_rmdirs(void *ptr)
     char *path = m->path, *p = m->pend;
     rb_encoding *enc = m->enc;
     const char *root = rb_enc_path_skip_prefix_root(path, p, enc);
-    int ret = rmdir(path);
+    int ret = rmdirs_1(m, path);
 
     while (ret == 0 && (p = rb_enc_path_last_separator(root, p, enc)) != NULL) {
         if (p == path + 1 && path[0] == '.') break;
         const char sep = *p;
         *p = '\0';
-        ret = rmdir(path);
+        ret = rmdirs_1(m, path);
         *p = sep;
         if (ret < 0 && m->ignore_parents) {
             int e = errno;
@@ -2038,8 +2098,13 @@ dir_s_rmdir(rb_execution_context_t *ec, VALUE self, VALUE dir, VALUE parents, VA
             .pend = RSTRING_END(dir),
             .enc = rb_enc_get(dir),
             .ignore_parents = ignore_parents,
+            .box = rb_box_gated(),
         };
-        r = IO_WITHOUT_GVL_INT(nogvl_rmdirs, &m);
+        /* Through a box's gate each step makes Ruby objects, so it keeps the GVL. */
+        r = m.box ? (int)(VALUE)nogvl_rmdirs(&m) : IO_WITHOUT_GVL_INT(nogvl_rmdirs, &m);
+    }
+    else if (rb_box_gated()) {
+        r = rb_box_at(rb_box_gated(), dir, true, box_rmdir_at, NULL);
     }
     else {
         r = IO_WITHOUT_GVL_INT(nogvl_rmdir, RSTRING_PTR(dir));
@@ -2180,8 +2245,19 @@ nogvl_stat(void *args)
 
 /* System call with warning */
 static int
+box_glob_stat(int fd, const char *path, struct stat *pst, bool follow)
+{
+    if (fd != AT_FDCWD) {
+        errno = EACCES;  /* glob with base: is not offered in a restricted box */
+        return -1;
+    }
+    return rb_box_stat(rb_box_gated(), rb_str_new_cstr(path), pst, follow);
+}
+
+static int
 do_stat(int fd, const char *path, struct stat *pst, int flags, rb_encoding *enc)
 {
+    if (rb_box_gated()) return box_glob_stat(fd, path, pst, true);
 #if USE_OPENDIR_AT
     struct fstatat_args args;
     args.fd = fd;
@@ -2214,6 +2290,7 @@ nogvl_lstat(void *args)
 static int
 do_lstat(int fd, const char *path, struct stat *pst, int flags, rb_encoding *enc)
 {
+    if (rb_box_gated()) return box_glob_stat(fd, path, pst, false);
 #if USE_OPENDIR_AT
     struct fstatat_args args;
     args.fd = fd;
@@ -2325,6 +2402,12 @@ do_opendir(const int basefd, size_t baselen, const char *path, int flags, rb_enc
         path = RSTRING_PTR(tmp);
     }
 #endif
+    if (rb_box_gated()) {
+        int fd = basefd == AT_FDCWD ? rb_box_open(rb_box_gated(), rb_str_new_cstr(*path ? path : "."), O_RDONLY | O_DIRECTORY, 0) : (errno = EACCES, -1);
+        dirp = fd >= 0 ? fdopendir(fd) : NULL;
+        if (!dirp && fd >= 0) close(fd);
+    }
+    else
     dirp = opendir_at(basefd, at_subpath(basefd, baselen, path));
     if (!dirp) {
         int e = errno;

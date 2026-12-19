@@ -47,6 +47,7 @@ static VALUE
 bsock_s_for_fd(VALUE klass, VALUE _descriptor)
 {
     rb_io_t *fptr;
+    rb_box_check_capability("BasicSocket.for_fd");
 
     int descriptor = RB_NUM2INT(_descriptor);
     rsock_validate_descriptor(descriptor);

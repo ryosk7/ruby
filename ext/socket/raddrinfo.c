@@ -694,6 +694,7 @@ rb_getnameinfo(const struct sockaddr *sa, socklen_t salen,
            char *host, size_t hostlen,
            char *serv, size_t servlen, int flags)
 {
+    if (!(flags & NI_NUMERICHOST) && host) rb_box_check_capability("name lookup");
     return getnameinfo(sa, salen, host, (socklen_t)hostlen, serv, (socklen_t)servlen, flags);
 }
 
@@ -734,6 +735,7 @@ rb_getnameinfo(const struct sockaddr *sa, socklen_t salen,
     if (GETNAMEINFO_WONT_BLOCK(host, serv, flags)) {
         return getnameinfo(sa, salen, host, hostlen, serv, servlen, flags);
     }
+    rb_box_check_capability("name lookup");
 
     struct getnameinfo_arg arg;
     int ret;
@@ -874,6 +876,7 @@ rb_getnameinfo(const struct sockaddr *sa, socklen_t salen,
     if (GETNAMEINFO_WONT_BLOCK(host, serv, flags)) {
         return getnameinfo(sa, salen, host, (socklen_t)hostlen, serv, (socklen_t)servlen, flags);
     }
+    rb_box_check_capability("name lookup");
 
 start:
     retry = 0;
@@ -1105,6 +1108,8 @@ rsock_getaddrinfo(VALUE host, VALUE port, struct addrinfo *hints, int socktype_h
     int error = 0;
     char hbuf[NI_MAXHOST], pbuf[NI_MAXSERV];
     int additional_flags = 0;
+
+    rb_box_check_capability("name lookup");
 
     hostp = raddrinfo_host_str(host, hbuf, sizeof(hbuf), &additional_flags);
     portp = raddrinfo_port_str(port, pbuf, sizeof(pbuf), &additional_flags);

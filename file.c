@@ -171,6 +171,7 @@ typedef struct timespec stat_timestamp;
 #include "encindex.h"
 #include "id.h"
 #include "internal.h"
+#include "internal/box.h"
 #include "internal/compilers.h"
 #include "internal/dir.h"
 #include "internal/encoding.h"
@@ -498,6 +499,17 @@ no_gvl_apply2files(void *ptr)
     return 0;
 }
 
+#ifdef UTIME_EINVAL
+NORETURN(static void utime_failed(struct apply_arg *));
+static int utime_internal(const char *, void *);
+#endif
+
+enum box_link_op { BOX_LINK, BOX_SYMLINK, BOX_RENAME };
+static VALUE box_link2(VALUE from, VALUE to, enum box_link_op op);
+static VALUE box_readlink(VALUE path);
+static VALUE box_check_realpath(VALUE resolved);
+static VALUE box_apply2files(const rb_box_t *box, int (*func)(const char *, void *), int argc, VALUE *argv, void *arg);
+
 /* Return the path on which FUNC stopped with a result below -1.
  * Ordinary failures (-1) raise a system error; success returns the path count.
  */
@@ -505,6 +517,7 @@ static VALUE
 apply2files(int (*func)(const char *, void *), int argc, VALUE *argv, void *arg,
             void (*failed)(int, VALUE, void *))
 {
+    if (rb_box_gated()) return box_apply2files(rb_box_gated(), func, argc, argv, arg);
     VALUE v;
     const size_t size = rb_size_mul_add_or_raise((size_t)argc,
                                                  sizeof(struct apply_filename),
@@ -1604,6 +1617,7 @@ no_gvl_stat(void * data)
 static int
 stat_without_gvl(const char *path, struct stat *st)
 {
+    if (rb_box_gated()) return rb_box_stat(rb_box_gated(), rb_str_new_cstr(path), st, true);
     no_gvl_stat_data data;
 
     data.file.path = path;
@@ -1866,6 +1880,7 @@ no_gvl_lstat(void *ptr)
 static int
 lstat_without_gvl(const char *path, struct stat *st)
 {
+    if (rb_box_gated()) return rb_box_stat(rb_box_gated(), rb_str_new_cstr(path), st, false);
     no_gvl_stat_data data;
 
     data.file.path = path;
@@ -2069,6 +2084,7 @@ rb_eaccess(VALUE fname, int mode)
 
     FilePathValue(fname);
     fname = rb_str_encode_ospath(fname);
+    if (rb_box_gated()) return rb_box_access(rb_box_gated(), fname, mode, true);
     aa.path = StringValueCStr(fname);
     aa.mode = mode;
 
@@ -2090,6 +2106,7 @@ rb_access(VALUE fname, int mode)
 
     FilePathValue(fname);
     fname = rb_str_encode_ospath(fname);
+    if (rb_box_gated()) return rb_box_access(rb_box_gated(), fname, mode, false);
     aa.path = StringValueCStr(fname);
     aa.mode = mode;
 
@@ -4286,6 +4303,7 @@ rb_file_s_link(VALUE klass, VALUE from, VALUE to)
     FilePathValue(to);
     from = rb_str_encode_ospath(from);
     to = rb_str_encode_ospath(to);
+    if (rb_box_gated()) return box_link2(from, to, BOX_LINK);
 
     if (link(StringValueCStr(from), StringValueCStr(to)) < 0) {
         sys_fail2(from, to);
@@ -4336,6 +4354,7 @@ rb_file_s_symlink(VALUE klass, VALUE from, VALUE to)
     FilePathValue(to);
     from = rb_str_encode_ospath(from);
     to = rb_str_encode_ospath(to);
+    if (rb_box_gated()) return box_link2(from, to, BOX_SYMLINK);
 
     if (symlink(StringValueCStr(from), StringValueCStr(to)) < 0) {
         sys_fail2(from, to);
@@ -4371,6 +4390,7 @@ rb_file_s_symlink(VALUE klass, VALUE from, VALUE to)
 static VALUE
 rb_file_s_readlink(VALUE klass, VALUE path)
 {
+    if (rb_box_gated()) return box_readlink(path);
     return rb_readlink(path, rb_filesystem_encoding());
 }
 
@@ -5229,6 +5249,7 @@ rb_file_s_rename(VALUE klass, VALUE from, VALUE to)
     FilePathValue(to);
     f = rb_str_encode_ospath(from);
     t = rb_str_encode_ospath(to);
+    if (rb_box_gated()) return box_link2(f, t, BOX_RENAME);
     ra.src = StringValueCStr(f);
     ra.dst = StringValueCStr(t);
 #if defined __CYGWIN__
@@ -5269,6 +5290,8 @@ static VALUE
 rb_file_s_umask(int argc, VALUE *argv, VALUE _)
 {
     mode_t omask = 0;
+
+    if (argc > 0) rb_box_check("File.umask with a mask");
 
     switch (argc) {
       case 0:
@@ -6643,7 +6666,7 @@ rb_file_s_realpath(int argc, VALUE *argv, VALUE klass)
     VALUE basedir = (rb_check_arity(argc, 1, 2) > 1) ? argv[1] : Qnil;
     VALUE path = argv[0];
     FilePathValue(path);
-    return rb_realpath_internal(basedir, path, 1);
+    return box_check_realpath(rb_realpath_internal(basedir, path, 1));
 }
 
 /*
@@ -6664,7 +6687,7 @@ rb_file_s_realdirpath(int argc, VALUE *argv, VALUE klass)
     VALUE basedir = (rb_check_arity(argc, 1, 2) > 1) ? argv[1] : Qnil;
     VALUE path = argv[0];
     FilePathValue(path);
-    return rb_realpath_internal(basedir, path, 0);
+    return box_check_realpath(rb_realpath_internal(basedir, path, 0));
 }
 
 static size_t
@@ -7353,6 +7376,14 @@ rb_file_s_truncate(VALUE klass, VALUE path, VALUE len)
     ta.pos = NUM2OFFT(len);
     FilePathValue(path);
     path = rb_str_encode_ospath(path);
+    if (rb_box_gated()) {
+        int fd = rb_box_open(rb_box_gated(), path, O_WRONLY, 0);
+        if (fd < 0) rb_sys_fail_path(path);
+        r = ftruncate(fd, ta.pos);
+        if (r < 0) { int e = errno; close(fd); rb_syserr_fail_path(e, path); }
+        close(fd);
+        return INT2FIX(0);
+    }
     ta.path = StringValueCStr(path);
 
     r = IO_WITHOUT_GVL_INT(nogvl_truncate, &ta);
@@ -8759,6 +8790,7 @@ nogvl_mkfifo(void *ptr)
 static VALUE
 rb_file_s_mkfifo(int argc, VALUE *argv, VALUE _)
 {
+    rb_box_check("File.mkfifo");
     VALUE path;
     struct mkfifo_arg ma;
 
@@ -9845,6 +9877,107 @@ const char ruby_null_device[] =
  *  - #truncate: Truncates +self+ to the given size.
  *
  */
+
+/* --- Restricted Ruby::Box: path operations beneath the box's roots (B4) -------------------------------------- */
+
+static int chmod_internal(const char *path, void *mode);
+static int unlink_internal(const char *path, void *arg);
+
+static VALUE
+box_apply2files(const rb_box_t *box, int (*func)(const char *, void *), int argc, VALUE *argv, void *arg)
+{
+    int i;
+    for (i = 0; i < argc; i++) {
+        VALUE path = rb_str_encode_ospath(rb_get_path(argv[i]));
+        int r;
+        if (func == unlink_internal) {
+            VALUE leaf;
+            int dirfd = rb_box_parent(box, path, true, &leaf);
+            r = dirfd < 0 ? -1 : unlinkat(dirfd, RSTRING_PTR(leaf), 0);
+            if (dirfd >= 0) { int e = errno; close(dirfd); errno = e; }
+        }
+        else if (func == chmod_internal || func == utime_internal) {
+            int fd = rb_box_path_reachable_p(box, path, true) ? rb_box_open(box, path, O_RDONLY, 0) : -1;
+            if (fd < 0) r = -1;
+            else {
+                if (func == chmod_internal) {
+                    r = fchmod(fd, *(mode_t *)arg);
+                }
+                else {
+                    const struct utime_args *u = arg;
+                    r = u->follow ? (errno = EACCES, -1) : futimens(fd, u->tsp);
+                }
+                int e = errno; close(fd); errno = e;
+            }
+        }
+        else {
+            errno = EACCES;  /* chown, lchown, lchmod and lutime are not offered in a restricted box */
+            r = -1;
+        }
+        if (r < 0) rb_sys_fail_path(path);
+    }
+    return INT2FIX(argc);
+}
+
+static VALUE
+box_link2(VALUE from, VALUE to, enum box_link_op op)
+{
+    const rb_box_t *box = rb_box_gated();
+    VALUE from_leaf = Qnil, to_leaf;
+    int from_fd = -1, to_fd, r, e;
+
+    if (op != BOX_SYMLINK) {
+        from_fd = rb_box_parent(box, from, op == BOX_RENAME, &from_leaf);
+        if (from_fd < 0) rb_sys_fail_path(from);
+    }
+    to_fd = rb_box_parent(box, to, true, &to_leaf);
+    if (to_fd < 0) {
+        e = errno;
+        if (from_fd >= 0) close(from_fd);
+        rb_syserr_fail_path(e, to);
+    }
+    switch (op) {
+      case BOX_LINK: r = linkat(from_fd, RSTRING_PTR(from_leaf), to_fd, RSTRING_PTR(to_leaf), 0); break;
+      case BOX_SYMLINK: r = symlinkat(RSTRING_PTR(from), to_fd, RSTRING_PTR(to_leaf)); break;
+      default: r = renameat(from_fd, RSTRING_PTR(from_leaf), to_fd, RSTRING_PTR(to_leaf)); break;
+    }
+    e = errno;
+    if (from_fd >= 0) close(from_fd);
+    close(to_fd);
+    if (r < 0) sys_fail2(from, to);
+    RB_GC_GUARD(from_leaf);
+    RB_GC_GUARD(to_leaf);
+    return INT2FIX(0);
+}
+
+static VALUE
+box_readlink(VALUE path)
+{
+    VALUE leaf;
+    char buf[PATH_MAX];
+    ssize_t n;
+    int dirfd, e;
+
+    FilePathValue(path);
+    path = rb_str_encode_ospath(path);
+    dirfd = rb_box_parent(rb_box_gated(), path, false, &leaf);
+    if (dirfd < 0) rb_sys_fail_path(path);
+    n = readlinkat(dirfd, RSTRING_PTR(leaf), buf, sizeof(buf));
+    e = errno;
+    close(dirfd);
+    if (n < 0) rb_syserr_fail_path(e, path);
+    return rb_external_str_new_with_enc(buf, n, rb_filesystem_encoding());
+}
+
+static VALUE
+box_check_realpath(VALUE resolved)
+{
+    const rb_box_t *box = rb_box_gated();
+    if (box && !rb_box_path_reachable_p(box, resolved, false)) {
+        rb_syserr_fail_path(EACCES, resolved);
+    }
+    return resolved;
+}
 
 void
 Init_File(void)

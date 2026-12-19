@@ -1162,6 +1162,7 @@ rb_load_internal(VALUE fname, VALUE wrap)
     rb_execution_context_t *ec = GET_EC();
     const rb_box_t *box = rb_loading_box();
     enum ruby_tag_type state = TAG_NONE;
+    if (rb_box_gated()) rb_box_check_load(rb_box_gated(), fname, 'r');
     if (RTEST(wrap)) {
         if (!RB_TYPE_P(wrap, T_MODULE)) {
             wrap = rb_module_new();
@@ -1666,6 +1667,7 @@ require_internal(rb_execution_context_t *ec, VALUE fname, int exception, bool wa
         RUBY_DTRACE_HOOK(FIND_REQUIRE_RETURN, RSTRING_PTR(fname));
         path = saved_path;
 
+        if (found && path && rb_box_gated()) rb_box_check_load(rb_box_gated(), path, found);
         if (found) {
             if (!path || !(ftptr = load_lock(box, RSTRING_PTR(path), warn))) {
                 result = 0;

@@ -55,6 +55,7 @@ struct rb_box_struct {
         VALUE project;          /* String: the real path of the project directory */
         double cpu_seconds;
         size_t memory_bytes;
+        int project_fd;         /* O_PATH descriptor of the project directory, or -1 */
     } policy;
     const struct rb_box_struct *parent;
     VALUE eval_thread;          /* the thread running the box's current eval, or Qnil */
@@ -128,11 +129,38 @@ rb_box_check(const char *what)
     if (ruby_box_restricted_exist && rb_box_restricting()) rb_box_deny(what);
 }
 void rb_box_check_jit(void);
-
+/* The restricted box whose authority the caller has, or NULL; cheap while no restricted box exists. */
+static inline const rb_box_t *
+rb_box_gated(void)
+{
+    return ruby_box_restricted_exist ? rb_box_restricting() : NULL;
+}
 VALUE rb_box_main_thread(const rb_box_t *box);
 VALUE rb_box_ractor_locals(const rb_box_t *box);
 VALUE rb_box_thread_create(VALUE (*fn)(void *), void *arg, const rb_box_t *box);
 
+/*
+ * System gates (B4). In a restricted box a path is relative to its project; reads reach the project and the Ruby
+ * install, writes only the project outside .git/. Paths are opened with openat2(RESOLVE_BENEATH) from the root's
+ * descriptor, so no "..", link or race leads out. Each returns -1 and sets errno when the path is out of reach.
+ */
+int rb_box_open(const rb_box_t *box, VALUE path, int flags, mode_t mode);
+int rb_box_parent(const rb_box_t *box, VALUE path, bool write, VALUE *leaf);
+/* Runs op(dirfd, leaf, arg) on the parent directory of path, opened beneath its root; -1 with errno on failure. */
+int rb_box_at(const rb_box_t *box, VALUE path, bool write, int (*op)(int dirfd, const char *leaf, void *arg), void *arg);
+int rb_box_stat(const rb_box_t *box, VALUE path, struct stat *st, bool follow);
+int rb_box_access(const rb_box_t *box, VALUE path, int mode, bool effective);
+/* ruby_getcwd(), except that a restricted box's working directory is its project. */
+VALUE rb_box_gated_cwd(void);
+bool rb_box_path_reachable_p(const rb_box_t *box, VALUE path, bool write);
+/* Raises SecurityError unless a restricted box may load path ('r' Ruby, 's' extension): the standard library and,
+ * for Ruby, the project's .rax/ directory; extensions only from an allowlist. */
+void rb_box_check_load(const rb_box_t *box, VALUE path, int type);
+
+RUBY_SYMBOL_EXPORT_BEGIN
+/* For extensions: raises SecurityError when called with the authority of a restricted box. */
+void rb_box_check_capability(const char *what);
+RUBY_SYMBOL_EXPORT_END
 
 void rb_initialize_mandatory_boxes(void);
 void rb_box_init_done(void);

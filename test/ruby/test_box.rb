@@ -1972,4 +1972,101 @@ class TestBox < Test::Unit::TestCase
       assert_equal [:inside_call], box.eval("$tp.disable; $calls")
     end;
   end
+
+  def test_restricted_box_files_stay_in_the_project
+    assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
+    begin;
+      require "tmpdir"
+      Dir.mktmpdir do |root|
+        project = File.join(root, "project")
+        Dir.mkdir(project)
+        Dir.mkdir(File.join(project, ".git"))
+        File.write(File.join(root, "secret.txt"), "secret")
+        File.symlink(File.join(root, "secret.txt"), File.join(project, "link"))
+        box = Ruby::Box.new(project: project, cpu_seconds: 5, memory_bytes: 1 << 26)
+
+        assert_equal File.realpath(project), box.eval("Dir.pwd")
+        assert_equal "x", box.eval("File.write('a.txt', 'x'); File.read('a.txt')")
+        assert_equal ["a.txt", "link"], box.eval("Dir.children('.').sort - ['.git']")
+        assert_equal ["a.txt"], box.eval("Dir.glob('*.txt')")
+        assert_equal 0, box.eval("File.rename('a.txt', 'b.txt'); File.delete('b.txt'); Dir.mkdir('d'); Dir.rmdir('d')")
+
+        assert_raise(Errno::EACCES) { box.eval("File.read('../secret.txt')") }
+        assert_raise(Errno::EACCES) { box.eval("File.read(#{File.join(root, "secret.txt").dump})") }
+        assert_raise(Errno::EXDEV) { box.eval("File.read('link')") }
+        assert_raise(Errno::EXDEV) { box.eval("File.symlink('/etc/hostname', 'l2'); File.read('l2')") }
+        assert_raise(Errno::EACCES) { box.eval("File.write('.git/config', 'x')") }
+        assert_raise(Errno::EACCES) { box.eval("Dir.children('..')") }
+        assert_raise(Errno::EACCES) { box.eval("File.rename('link', '../moved')") }
+        assert_raise(SecurityError) { box.eval("Dir.chdir('..')") }
+        assert_raise(SecurityError) { box.eval("File.umask(0)") }
+        assert_raise(SecurityError) { box.eval("IO.for_fd(1, autoclose: false)") }
+        assert_raise(SecurityError) { box.eval("STDOUT.reopen(File::NULL)") }
+        assert_raise(SecurityError) { box.eval("syscall(39)") }
+        assert_equal "secret", File.read(File.join(root, "secret.txt"))
+      end
+    end;
+  end
+
+  def test_restricted_box_makes_and_removes_parents_in_the_project
+    assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
+    begin;
+      require "tmpdir"
+      Dir.mktmpdir do |root|
+        project = File.join(root, "project")
+        Dir.mkdir(project)
+        Dir.mkdir(File.join(project, ".git"))
+        File.symlink(root, File.join(project, "out"))
+        box = Ruby::Box.new(project: project, cpu_seconds: 5, memory_bytes: 1 << 26)
+
+        assert_equal 0, box.eval("Dir.mkdir('a/b/c', parents: true)")
+        assert_equal 0, box.eval("Dir.mkdir('a/b/c', parents: true)")
+        assert File.directory?(File.join(project, "a/b/c"))
+        assert_equal 0, box.eval("Dir.rmdir('a/b/c', parents: true)")
+        refute File.exist?(File.join(project, "a"))
+
+        assert_raise(Errno::EACCES) { box.eval("Dir.mkdir('../made/x', parents: true)") }
+        assert_raise(Errno::EACCES) { box.eval("Dir.mkdir(#{File.join(root, "made/x").dump}, parents: true)") }
+        assert_raise(Errno::EXDEV) { box.eval("Dir.mkdir('out/made/x', parents: true)") }
+        assert_raise(Errno::EACCES) { box.eval("Dir.mkdir('.git/hooks/x', parents: true)") }
+        refute File.exist?(File.join(root, "made"))
+        refute File.exist?(File.join(project, ".git/hooks"))
+
+        Dir.mkdir(File.join(root, "keep"))
+        assert_raise(Errno::EACCES) { box.eval("Dir.rmdir(#{File.join(root, "keep").dump}, parents: true)") }
+        assert_raise(Errno::EACCES) { box.eval("Dir.rmdir('.git', parents: true)") }
+        assert File.directory?(File.join(root, "keep"))
+        assert File.directory?(File.join(project, ".git"))
+      end
+    end;
+  end
+
+  def test_restricted_box_processes_network_and_loading
+    assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
+    begin;
+      require "tmpdir"
+      Dir.mktmpdir do |root|
+        File.write(File.join(root, "lib.rb"), "LIB = 1")
+        project = File.join(root, "project")
+        Dir.mkdir(project)
+        box = Ruby::Box.new(project: project, cpu_seconds: 5, memory_bytes: 1 << 26)
+
+        %w[system('true') `true` spawn('true') IO.popen(['true']) fork Process.kill(0,Process.pid) exec('true')
+           Process.setrlimit(:NOFILE,64)].each do |code|
+          assert_raise(SecurityError, code) { box.eval(code) }
+        end
+        assert_raise(SecurityError) { box.eval("require 'socket'; TCPSocket.new('127.0.0.1', 1)") }
+        assert_raise(SecurityError) { box.eval("require 'socket'; Addrinfo.getaddrinfo('localhost', nil)") }
+        assert_raise(SecurityError) { box.eval("require #{File.join(root, "lib.rb").dump}") }
+        assert_raise(SecurityError) { box.eval("$LOAD_PATH.unshift(#{root.dump}); require 'lib'") }
+        assert_raise(SecurityError) { box.eval("RubyVM::InstructionSequence.load_from_binary(RubyVM::InstructionSequence.compile('1').to_binary)") }
+        assert_equal '{"a":1}', box.eval("require 'json'; JSON.generate(a: 1)")
+        assert_equal 2, box.eval("Dir.mkdir('.rax'); File.write('.rax/h.rb', 'H = 2'); require File.join(Dir.pwd, '.rax/h'); H")
+
+        assert_nil box.eval("ENV['HOME']")
+        box.eval("ENV['RAX_BOX_ENV'] = 'box'")
+        assert_nil ENV['RAX_BOX_ENV']
+      end
+    end;
+  end
 end

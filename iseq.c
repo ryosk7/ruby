@@ -22,6 +22,7 @@
 #include "id.h"
 #include "id_table.h"
 #include "internal.h"
+#include "internal/box.h"
 #include "internal/bits.h"
 #include "internal/class.h"
 #include "internal/compile.h"
@@ -2046,6 +2047,7 @@ iseq_load(VALUE data, const rb_iseq_t *parent, VALUE opt)
 static VALUE
 iseq_s_load(int argc, VALUE *argv, VALUE self)
 {
+    rb_box_check("RubyVM::InstructionSequence.load");
     VALUE data, opt=Qnil;
     rb_scan_args(argc, argv, "11", &data, &opt);
     return iseq_load(data, NULL, opt);
@@ -5147,6 +5149,7 @@ iseqw_to_binary(int argc, VALUE *argv, VALUE self)
 static VALUE
 iseqw_s_load_from_binary(int argc, VALUE* argv, VALUE self)
 {
+    rb_box_check("RubyVM::InstructionSequence.load_from_binary");
     rb_check_arity(argc, 1, 3);
     VALUE str = argv[0], fname = Qnil, path = Qnil;
     Check_Type(str, T_STRING);
@@ -5178,6 +5181,7 @@ rb_iseq_load_from_binary(const char *ptr, size_t len, VALUE fname, VALUE path)
 static VALUE
 iseqw_s_load_from_binary_extra_data(VALUE self, VALUE str)
 {
+    rb_box_check("RubyVM::InstructionSequence.load_from_binary_extra_data");
     return rb_iseq_ibf_load_extra_data(str);
 }
 
