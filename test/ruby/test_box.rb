@@ -2383,4 +2383,35 @@ class TestBox < Test::Unit::TestCase
       end
     end;
   end
+
+  def test_restricted_box_keeps_git_read_only_wherever_a_path_leads
+    assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
+    begin;
+      require "tmpdir"
+      Dir.mktmpdir do |dir|
+        project = File.join(dir, "p")
+        Dir.mkdir(project)
+        Dir.mkdir(File.join(project, ".git"))
+        head = File.join(project, ".git", "HEAD")
+        File.write(head, "ref\n")
+        File.chmod(0o644, head)
+        File.symlink(".git", File.join(project, "g"))
+        File.symlink(".git/HEAD", File.join(project, "head"))
+        File.symlink(".", File.join(project, "here"))
+        box = Ruby::Box.new(project: project, cpu_seconds: 5, memory_bytes: 1 << 26)
+        assert_equal "ref\n", box.eval('File.read("g/HEAD")')
+        ['File.write("g/HEAD", "x")', 'File.truncate("head", 0)', 'File.chmod(0o777, "g/HEAD")', 'File.delete("g/HEAD")',
+         'File.rename("here/.git", "moved")', 'File.link(".git/HEAD", "h")', 'File.write("g/new", "x")'].each do |code|
+          assert_raise(Errno::EACCES, code) { box.eval(code) }
+        end
+        require "rbconfig"
+        set_rb = File.join(RbConfig::CONFIG["rubylibdir"], "set.rb")
+        assert_raise(Errno::EACCES) { box.eval("File.link(#{set_rb.dump}, 's')") }
+        assert_equal ["ref\n", 0o644], [File.read(head), File.stat(head).mode & 0o777]
+        assert_equal ["HEAD"], Dir.children(File.join(project, ".git"))
+        box.eval('File.write("ok.txt", "y"); File.delete("head")') # a link into .git can itself be removed
+        assert_equal "y", File.read(File.join(project, "ok.txt"))
+      end
+    end;
+  end
 end

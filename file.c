@@ -9897,7 +9897,7 @@ box_apply2files(const rb_box_t *box, int (*func)(const char *, void *), int argc
             if (dirfd >= 0) { int e = errno; close(dirfd); errno = e; }
         }
         else if (func == chmod_internal || func == utime_internal) {
-            int fd = rb_box_path_reachable_p(box, path, true) ? rb_box_open(box, path, O_RDONLY, 0) : -1;
+            int fd = rb_box_open_to_change(box, path); /* a write: .git stays read-only, and the old mode is journaled */
             if (fd < 0) r = -1;
             else {
                 if (func == chmod_internal) {
@@ -9927,7 +9927,9 @@ box_link2(VALUE from, VALUE to, enum box_link_op op)
     int from_fd = -1, to_fd, r, e;
 
     if (op != BOX_SYMLINK) {
-        from_fd = rb_box_parent(box, from, op == BOX_RENAME, &from_leaf);
+        /* A hard link's source is written through the new name: it must be writable too (not .git, not the
+         * standard library) */
+        from_fd = rb_box_parent(box, from, true, &from_leaf);
         if (from_fd < 0) rb_sys_fail_path(from);
     }
     to_fd = rb_box_parent(box, to, true, &to_leaf);

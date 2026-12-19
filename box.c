@@ -157,10 +157,10 @@ static int box_stdlib_fds[BOX_STDLIB_ROOTS_MAX];
  * component is returned too, for a create.
  */
 static int
-box_walk(int root, const char *rel, bool follow_last, char *leaf)
+box_walk(int root, const char *rel, bool follow_last, char *leaf, bool *in_git)
 {
     int stack[BOX_MAX_DEPTH], depth = 0, links = 0, i, e;
-    char path[PATH_MAX * 2], target[PATH_MAX], *p, *end;
+    char path[PATH_MAX * 2], target[PATH_MAX], first[NAME_MAX + 1] = "", *p, *end;
     struct stat st;
     size_t n;
 
@@ -213,9 +213,12 @@ box_walk(int root, const char *rel, bool follow_last, char *leaf)
         if (depth + 1 >= BOX_MAX_DEPTH) { errno = ENAMETOOLONG; goto fail; }
         stack[depth + 1] = openat(stack[depth], leaf, BOX_SEARCH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
         if (stack[depth + 1] < 0) goto fail; /* not a directory, or swapped for a link since the fstatat */
+        if (depth == 0) strcpy(first, leaf);
         depth++;
     }
   found:
+    /* Where the walk ended, links followed: .git itself or anything below it, whatever the path's spelling. */
+    if (in_git) *in_git = depth >= 1 ? strcmp(first, ".git") == 0 : strcmp(leaf, ".git") == 0;
     for (i = 0; i < depth; i++) close(stack[i]);
     return stack[depth];
   fail:
@@ -228,16 +231,21 @@ box_walk(int root, const char *rel, bool follow_last, char *leaf)
 /* open(2) of rel below root (see box_walk). A last component swapped for a link between the walk and the open is
  * walked again. */
 static int
-box_open_beneath(int root, const char *rel, int flags, mode_t mode)
+box_open_beneath(int root, const char *rel, int flags, mode_t mode, bool write)
 {
     char leaf[NAME_MAX + 1];
-    bool follow = !(flags & O_NOFOLLOW);
+    bool follow = !(flags & O_NOFOLLOW), in_git = false;
     int tries, parent, fd, e;
     struct stat st;
 
     for (tries = 0; tries < BOX_MAX_LINKS; tries++) {
-        parent = box_walk(root, rel, follow, leaf);
+        parent = box_walk(root, rel, follow, leaf, &in_git);
         if (parent < 0) return -1;
+        if (write && in_git) { /* .git is read-only, reached by its name or through a link */
+            close(parent);
+            errno = EACCES;
+            return -1;
+        }
         fd = openat(parent, leaf, flags | O_NOFOLLOW | O_CLOEXEC, mode);
         e = errno;
         close(parent);
@@ -384,10 +392,10 @@ box_journal(const rb_box_t *box, VALUE rel)
     if (slash) {
         VALUE dir = rb_str_new(p, slash - p);
         leaf = rb_str_new_cstr(slash + 1);
-        parent = box_open_beneath(box->policy.project_fd, RSTRING_PTR(dir), BOX_SEARCH | O_DIRECTORY, 0);
+        parent = box_open_beneath(box->policy.project_fd, RSTRING_PTR(dir), BOX_SEARCH | O_DIRECTORY, 0, false);
     }
     else {
-        parent = box_open_beneath(box->policy.project_fd, ".", BOX_SEARCH | O_DIRECTORY, 0);
+        parent = box_open_beneath(box->policy.project_fd, ".", BOX_SEARCH | O_DIRECTORY, 0, false);
     }
     memset(&st, 0, sizeof(st));
     if (parent < 0 || fstatat(parent, RSTRING_PTR(leaf), &st, AT_SYMLINK_NOFOLLOW) < 0) {
@@ -485,9 +493,20 @@ int
 rb_box_open(const rb_box_t *box, VALUE path, int flags, mode_t mode)
 {
     int dirfd;
+    bool write = box_write_flags_p(flags);
     VALUE rel;
-    if (!box_resolve(box, path, box_write_flags_p(flags), &dirfd, &rel)) return -1;
-    return box_open_beneath(dirfd, RSTRING_PTR(rel), flags, mode);
+    if (!box_resolve(box, path, write, &dirfd, &rel)) return -1;
+    return box_open_beneath(dirfd, RSTRING_PTR(rel), flags, mode, write);
+}
+
+/* An open for a change made through the descriptor (fchmod, futimens): gated and journaled as a write. */
+int
+rb_box_open_to_change(const rb_box_t *box, VALUE path)
+{
+    int dirfd;
+    VALUE rel;
+    if (!box_resolve(box, path, true, &dirfd, &rel)) return -1;
+    return box_open_beneath(dirfd, RSTRING_PTR(rel), O_RDONLY, 0, true);
 }
 
 bool
@@ -501,27 +520,33 @@ rb_box_path_reachable_p(const rb_box_t *box, VALUE path, bool write)
 int
 rb_box_parent(const rb_box_t *box, VALUE path, bool write, VALUE *leaf)
 {
-    int dirfd;
-    VALUE rel, dir;
+    int dirfd, fd;
+    VALUE rel;
     const char *p, *slash;
+    char name[NAME_MAX + 1];
+    bool in_git = false;
 
     if (!box_resolve(box, path, write, &dirfd, &rel)) return -1;
     p = RSTRING_PTR(rel);
     slash = strrchr(p, '/');
-    if (slash) {
-        dir = rb_str_new(p, slash - p);
-        *leaf = rb_str_new_cstr(slash + 1);
-    }
-    else {
-        dir = rb_str_new_cstr(".");
-        *leaf = rel;
-    }
-    p = RSTRING_PTR(*leaf);
+    p = slash ? slash + 1 : p;
     if (!*p || strcmp(p, ".") == 0 || strcmp(p, "..") == 0) {
         errno = EACCES;
         return -1;
     }
-    return box_open_beneath(dirfd, RSTRING_PTR(dir), BOX_SEARCH | O_DIRECTORY, 0);
+    /* The directory that holds the last component, links in the way followed below the root. The calls made on it
+     * (unlinkat, renameat, linkat, symlinkat, mkdirat, mkfifoat) do not follow a last link; .git is read-only
+     * wherever the walk ended, whatever the path's spelling. */
+    fd = box_walk(dirfd, RSTRING_PTR(rel), false, name, &in_git);
+    if (fd < 0) return -1;
+    if (write && in_git) {
+        close(fd);
+        errno = EACCES;
+        return -1;
+    }
+    *leaf = rb_str_new_cstr(name);
+    RB_GC_GUARD(rel);
+    return fd;
 }
 
 int
@@ -556,7 +581,7 @@ rb_box_access(const rb_box_t *box, VALUE path, int mode, bool effective)
 
     if (!box_resolve(box, path, false, &dirfd, &rel)) return -1;
     for (tries = 0; tries < BOX_MAX_LINKS; tries++) {
-        parent = box_walk(dirfd, RSTRING_PTR(rel), true, leaf);
+        parent = box_walk(dirfd, RSTRING_PTR(rel), true, leaf, NULL);
         if (parent < 0) return -1;
         /* faccessat follows a link; checked on both sides that the leaf stayed the same object, not a link */
         if (fstatat(parent, leaf, &before, AT_SYMLINK_NOFOLLOW) < 0) { e = errno; close(parent); errno = e; return -1; }
@@ -603,7 +628,7 @@ rb_box_stat(const rb_box_t *box, VALUE path, struct stat *st, bool follow)
 
         if (!box_resolve(box, path, false, &dirfd, &rel)) return -1;
         for (tries = 0; tries < BOX_MAX_LINKS; tries++) {
-            fd = box_walk(dirfd, RSTRING_PTR(rel), true, name);
+            fd = box_walk(dirfd, RSTRING_PTR(rel), true, name, NULL);
             if (fd < 0) return -1;
             r = fstatat(fd, name, st, AT_SYMLINK_NOFOLLOW);
             e = errno;
