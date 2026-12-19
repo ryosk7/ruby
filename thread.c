@@ -739,8 +739,8 @@ thread_start_func_2(rb_thread_t *th, VALUE *stack_start)
         EXEC_EVENT_HOOK(th->ec, RUBY_EVENT_THREAD_BEGIN, th->self, 0, 0, 0, Qundef);
 
         if (th->box_owner) {
-            struct timespec ts;
-            if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) == 0) th->box_cpu_start = ts.tv_sec + ts.tv_nsec / 1e9;
+            double cpu;
+            th->box_cpu_start = box_thread_cpu(th, &cpu) ? cpu : 0; /* unread, the whole thread's time is charged */
         }
         result = thread_do_start(th);
     }
@@ -805,18 +805,23 @@ thread_start_func_2(rb_thread_t *th, VALUE *stack_start)
     VM_ASSERT(!UNDEF_P(th->value));
 
     if (th->box_owner && !th->box_cpu_charged && !th->stopping_box) {
-        struct timespec ts;
-        if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) == 0) {
+        double cpu;
+        if (box_thread_cpu(th, &cpu)) {
             RB_VM_LOCKING() {
                 const rb_box_t *b;
                 th->box_cpu_charged = true;
                 for (b = th->box_owner; b; b = b->parent) {
-                    ((rb_box_t *)b)->cpu_used += ts.tv_sec + ts.tv_nsec / 1e9 - th->box_cpu_start;
+                    ((rb_box_t *)b)->cpu_used += cpu - th->box_cpu_start;
                 }
             }
         }
         else {
-            th->box_cpu_charged = true;
+            RB_VM_LOCKING() {
+                const rb_box_t *b;
+                th->box_cpu_charged = true;
+                /* time that cannot be read is past any budget: the budget fails closed */
+                for (b = th->box_owner; b; b = b->parent) ((rb_box_t *)b)->cpu_used = HUGE_VAL;
+            }
         }
     }
 
@@ -1285,12 +1290,11 @@ rb_box_threads_cpu(const rb_box_t *box)
         ccan_list_for_each(&vm->ractor.set, r, vmlr_node) {
             if (r != cr) rb_ractor_lock(r);
             ccan_list_for_each(&r->threads.set, th, lt_node) {
-                clockid_t clock;
-                struct timespec ts;
+                double cpu;
                 if (!box_owns_thread_p(box, th)) continue;
                 if (th->box_cpu_charged || th->stopping_box || !th->nt) continue; /* a stopped thread's run has ended */
-                if (pthread_getcpuclockid(th->nt->thread_id, &clock) != 0) continue;
-                if (clock_gettime(clock, &ts) == 0) total += ts.tv_sec + ts.tv_nsec / 1e9 - th->box_cpu_start;
+                /* A thread whose time cannot be read counts as past any budget: the budget fails closed. */
+                total += box_thread_cpu(th, &cpu) ? cpu - th->box_cpu_start : HUGE_VAL;
             }
             if (r != cr) rb_ractor_unlock(r);
         }
