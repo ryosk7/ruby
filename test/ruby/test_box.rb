@@ -1489,6 +1489,7 @@ class TestBox < Test::Unit::TestCase
       assert_equal "a\n1\n", out
       out = box.eval('$> = StringIO.new; print "b"; $stdout.string')
       assert_equal "b", out
+      assert_equal "w\n", box.eval('$stderr = StringIO.new; warn "w"; $stderr.string')
       assert_kind_of IO, $stdout
     end;
   end

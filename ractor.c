@@ -1090,8 +1090,12 @@ rb_ractor_dump(void)
 static VALUE
 ractor_box_std(const char *name, VALUE process_wide)
 {
-    const rb_box_t *box = rb_current_box();
+    /* A restricted box on the stack owns the output, also where the current box is not it (a parse in its load);
+     * otherwise the box of the calling code, not of a builtin method such as Kernel#warn (defined in the root box). */
+    const rb_box_t *box = rb_box_gated();
     VALUE v;
+
+    if (!box) box = rb_box_of_caller();
 
     if (!BOX_USER_P(box) || NIL_P(box->gvar_tbl) || !RB_TYPE_P(box->gvar_tbl, T_HASH)) return process_wide;
     v = rb_hash_lookup2(box->gvar_tbl, ID2SYM(rb_intern(name)), Qundef);
