@@ -2091,7 +2091,7 @@ rb_iseq_compile_with_option(VALUE src, VALUE file, VALUE realpath, VALUE line, V
         const rb_iseq_t *outer_scope = rb_iseq_new(Qnil, name, name, Qnil, 0, ISEQ_TYPE_TOP);
         VALUE outer_scope_v = (VALUE)outer_scope;
         rb_parser_set_context(parser, outer_scope, FALSE);
-        if (ruby_vm_keep_script_lines) rb_parser_set_script_lines(parser);
+        if (rb_keep_script_lines_p()) rb_parser_set_script_lines(parser);
         RB_GC_GUARD(outer_scope_v);
         ast_value = (*parse)(parser, file, src, ln);
     }
@@ -2158,10 +2158,10 @@ pm_iseq_compile_with_option(VALUE src, VALUE file, VALUE realpath, VALUE line, V
     VALUE error;
 
     if (parse_io) {
-        error = pm_parse_io(&result, src, file, ruby_vm_keep_script_lines ? &script_lines : NULL);
+        error = pm_parse_io(&result, src, file, rb_keep_script_lines_p() ? &script_lines : NULL);
     }
     else {
-        error = pm_parse_string(&result, src, file, ruby_vm_keep_script_lines ? &script_lines : NULL);
+        error = pm_parse_string(&result, src, file, rb_keep_script_lines_p() ? &script_lines : NULL);
     }
 
     RB_GC_GUARD(src);
@@ -2666,7 +2666,7 @@ iseqw_s_compile_file_prism(int argc, VALUE *argv, VALUE self)
     }
 
     VALUE script_lines;
-    VALUE error = pm_load_parse_file(&result, file, ruby_vm_keep_script_lines ? &script_lines : NULL);
+    VALUE error = pm_load_parse_file(&result, file, rb_keep_script_lines_p() ? &script_lines : NULL);
 
     if (error == Qnil) {
         int error_state;

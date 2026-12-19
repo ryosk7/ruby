@@ -2237,4 +2237,118 @@ class TestBox < Test::Unit::TestCase
       end
     end;
   end
+
+  def test_restricted_box_keeps_the_source_of_its_code
+    assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
+    begin;
+      require "tmpdir"
+      Dir.mktmpdir do |project|
+        File.write(File.join(project, "lib.rb"), "def from_file = 1\n")
+        box = Ruby::Box.new(project: project, cpu_seconds: 5, memory_bytes: 1 << 26)
+        assert_equal [1, 1, 1], box.eval(<<~'RUBY')
+          require_relative "lib"
+          def here = 1
+          eval("def nested = 1")
+          %i[from_file here nested].map { RubyVM::InstructionSequence.of(method(_1)).script_lines.nil? ? 0 : 1 }
+        RUBY
+        assert_raise(SyntaxError) { box.eval("def (") }
+        assert_raise(SecurityError) { box.eval("RubyVM.keep_script_lines = true") }
+        assert_nil RubyVM::InstructionSequence.compile("1").script_lines
+        assert_equal false, RubyVM.keep_script_lines
+      end
+    end;
+  end
+
+  def test_box_image_helpers
+    assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
+    begin;
+      require "tmpdir"
+      box = Ruby::Box.new(project: Dir.tmpdir, cpu_seconds: 5, memory_bytes: 1 << 26)
+      assert_equal "ok", box.eval(<<~'RUBY')
+        module A; class B; def f = 1; attr_reader :r; attr_writer :w; alias g f; define_method(:h) { 2 }; P = -> { 1 }; end; end
+        I = Ruby::Box::Image
+        raise "iseq" unless I.method_info(A::B.instance_method(:f)) == [:iseq, nil, [A::B, A]]
+        raise "attr" unless I.method_info(A::B.instance_method(:r)) == [:attr_reader, :@r]
+        raise "writer" unless I.method_info(A::B.instance_method(:w=)) == [:attr_writer, :@w]
+        raise "bmethod" unless I.method_info(A::B.instance_method(:h))[0] == :bmethod
+        raise "nesting" unless I.proc_nesting(A::B::P) == [A::B, A]
+        x = 1
+        levels = [1].map { |i| I.env_levels(binding).first(2).map { [_2, _3] } }.first
+        raise "levels #{levels}" unless levels[0] == [[:i], [1]] && levels[1][0].first(2) == [:x, :levels] && levels[1][1][0] == 1
+        iseq = RubyVM::InstructionSequence.of(A::B::P)
+        raise "node" unless I.node_id(iseq).is_a?(Integer)
+        "ok"
+      RUBY
+    end;
+  end
+
+  def test_box_image_round_trip
+    assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
+    begin;
+      require "tmpdir"
+      make = -> { Ruby::Box.new(project: Dir.tmpdir, cpu_seconds: 10, memory_bytes: 1 << 28).tap { _1.eval('require "box/image"') } }
+      turn = ->(box, code, n) { box.eval("TOPLEVEL_BINDING.eval(#{code.dump}, 'turn-#{n}.rb', 1)") }
+      a = make.()
+      turn.(a, <<~'RUBY', 1)
+        module Fmt; def self.show(b) = "<#{b.v}>"; end
+        class Box; attr_reader :v; def initialize(v) = @v = v; def to_s = Fmt.show(self); X = 9; def x = X; end
+        module A; class B; def self.make = new; def f(n) = n + C; C = 1; end; end
+        def helper(a) = a * 2
+        alias helper2 helper
+        class << self; def on_main = :main; end
+        Point = Struct.new(:x, :y) { def sum = x + y }
+        Pair = Data.define(:a, :b)
+        %i[one two].each { |n| define_method(n) { n } }
+        module Greet; def greet = "hi #{name}"; end
+        class Person; include Greet; attr_accessor :name; def initialize(n) = @name = n; end
+        class String; def shout = upcase + "!"; end
+        LIMIT = 7
+        n = :top # the same name as the block's local that one and two close over
+        rate = 2
+        double = ->(x) { x * rate }
+        memo = Hash.new { |h, k| h[k] = k * 2 }
+        memo[1]
+        def make_counter
+          n = 0
+          [-> { n += 1 }, -> { n }]
+        end
+        inc, get = make_counter
+        inc.()
+        list = [1]
+        list << list
+        holder = { list: list, again: list, box: Box.new(3), pt: Point.new(1, 2), pair: Pair.new(a: 1, b: 2) }.freeze
+        @ivar = { a: "s".freeze }
+        anon = Class.new { def hi = :anon }
+        obj = anon.new
+        set = Set[1, 2]
+        io = $stdout
+        up = :upcase.to_proc
+        [1].each { |i| @inner = -> { i * 10 } }
+      RUBY
+      bytes, losses = a.eval("Ruby::Box::Image.dump(TOPLEVEL_BINDING)")
+      assert_equal [["io", "IO cannot be kept"]], losses
+      b = make.()
+      b.const_set(:IMAGE, bytes)
+      assert_equal [], b.eval("Ruby::Box::Image.load(IMAGE, TOPLEVEL_BINDING)")
+      expected = ["<4>", 9, 2, 4, 6, :main, 3, 2, :one, :two, "hi x", "A!", 7, 6, 2, 8, 1, 2, 2, true, true, true, true,
+                  3, true, :anon, 2, nil, "A", 10]
+      check = <<~'RUBY'
+        rate = 3
+        [Box.new(4).to_s, Box.new(1).x, A::B.make.f(1), helper(2), helper2(3), on_main, Point.new(1, 2).sum,
+         Pair.new(a: 1, b: 2).b, one, two, Person.new("x").greet, "a".shout, LIMIT, double.(2), memo[1], memo[4],
+         get.(), inc.(), get.(), holder[:list].equal?(holder[:again]), list.equal?(list[1]), holder.frozen?,
+         @ivar[:a].frozen?, holder[:box].v, holder[:pt].is_a?(Point), obj.hi, set.size, defined?(io), up.("a"),
+         @inner.()]
+      RUBY
+      assert_equal expected, turn.(b, check, 2)
+      again, = b.eval("Ruby::Box::Image.dump(TOPLEVEL_BINDING)")
+      c = make.()
+      c.const_set(:IMAGE, again)
+      assert_equal [], c.eval("Ruby::Box::Image.load(IMAGE, TOPLEVEL_BINDING)")
+      assert_equal [2, "A!", 6], turn.(c, "[get.(), 'a'.shout, double.(2)]", 3)
+      big, losses = a.eval("TOPLEVEL_BINDING.eval('big = \"x\" * 100_000'); Ruby::Box::Image.dump(TOPLEVEL_BINDING, limit: 50_000)")
+      assert_equal [["big", "the image passed its size limit"], ["io", "IO cannot be kept"]], losses.sort
+      assert_operator big.bytesize, :<, 50_000
+    end;
+  end
 end

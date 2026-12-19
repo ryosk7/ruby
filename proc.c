@@ -1054,6 +1054,44 @@ get_local_variable_ptr(const rb_env_t **envp, ID lid, bool search_outer)
 }
 
 /*
+ * B7, for Ruby::Box::Image: the environments of a binding, innermost first, as [key, names, values]. The key is
+ * the same for every binding and proc that shares the environment. Hidden locals are left out.
+ */
+VALUE
+rb_box_image_env_levels(VALUE self, VALUE bindval)
+{
+    const rb_binding_t *bind;
+    const rb_env_t *env;
+    VALUE levels = rb_ary_new();
+
+    GetBindingPtr(bindval, bind);
+    for (env = VM_ENV_ENVVAL_PTR(vm_block_ep(&bind->block)); env; env = rb_vm_env_prev_env(env)) {
+        const rb_iseq_t *iseq;
+        unsigned int i, size;
+        VALUE names, values;
+
+        if (VM_ENV_FLAGS(env->ep, VM_FRAME_FLAG_CFRAME)) break;
+        iseq = env->iseq;
+        size = ISEQ_BODY(iseq)->local_table_size;
+        names = rb_ary_new_capa(size);
+        values = rb_ary_new_capa(size);
+        for (i = 0; i < size; i++) {
+            ID lid = ISEQ_BODY(iseq)->local_table[i];
+            const rb_env_t *found = env;
+            const VALUE *ptr;
+
+            if (!lid || !rb_is_local_id(lid) || !rb_id2str(lid)) continue;
+            ptr = get_local_variable_ptr(&found, lid, false);
+            if (!ptr) continue;
+            rb_ary_push(names, ID2SYM(lid));
+            rb_ary_push(values, *ptr);
+        }
+        rb_ary_push(levels, rb_ary_new_from_args(3, ULL2NUM((uintptr_t)env), names, values));
+    }
+    return levels;
+}
+
+/*
  * check local variable name.
  * returns ID if it's an already interned symbol, or 0 with setting
  * local name in String to *namep.
@@ -5539,6 +5577,66 @@ proc_ruby2_keywords(VALUE procval)
  *     #                    ^~
  *
  */
+
+/*
+ * B7, for Ruby::Box::Image: how a method is defined. [:iseq, nil, nesting] for a def, where nesting is the lexical
+ * modules innermost first (Module.nesting at the def); [:bmethod, proc]; [:attr_reader, :@x]; [:attr_writer, :@x];
+ * [:alias, original name]; [:other, type number] for the rest (C functions, Struct accessors, ...).
+ */
+VALUE
+rb_box_image_method_info(VALUE self, VALUE method)
+{
+    const struct METHOD *data;
+    const rb_method_definition_t *def;
+
+    TypedData_Get_Struct(method, struct METHOD, &method_data_type, data);
+    def = data->me->def;
+    switch (def->type) {
+      case VM_METHOD_TYPE_ISEQ: {
+        VALUE nesting = rb_ary_new();
+        const rb_cref_t *cref;
+        for (cref = def->body.iseq.cref; cref && CREF_NEXT(cref); cref = CREF_NEXT(cref)) {
+            rb_ary_push(nesting, CREF_CLASS(cref));
+        }
+        return rb_ary_new_from_args(3, ID2SYM(rb_intern("iseq")), Qnil, nesting);
+      }
+      case VM_METHOD_TYPE_BMETHOD:
+        return rb_ary_new_from_args(2, ID2SYM(rb_intern("bmethod")), def->body.bmethod.proc);
+      case VM_METHOD_TYPE_IVAR:
+        return rb_ary_new_from_args(2, ID2SYM(rb_intern("attr_reader")), ID2SYM(def->body.attr.id));
+      case VM_METHOD_TYPE_ATTRSET:
+        return rb_ary_new_from_args(2, ID2SYM(rb_intern("attr_writer")), ID2SYM(def->body.attr.id));
+      case VM_METHOD_TYPE_ALIAS:
+        return rb_ary_new_from_args(2, ID2SYM(rb_intern("alias")), ID2SYM(def->body.alias.original_me->def->original_id));
+      default:
+        return rb_ary_new_from_args(2, ID2SYM(rb_intern("other")), INT2FIX(def->type));
+    }
+}
+
+rb_cref_t *rb_vm_get_cref(const VALUE *ep); /* vm_insnhelper.c */
+
+/* The node id of an ISeq (RubyVM::InstructionSequence), to find its node in a parse of its source. */
+VALUE
+rb_box_image_node_id(VALUE self, VALUE iseqw)
+{
+    return INT2FIX(ISEQ_BODY(rb_iseqw_to_iseq(iseqw))->location.node_id);
+}
+
+/* The lexical modules of a proc's body, innermost first (Module.nesting inside it), or nil for a C proc. */
+VALUE
+rb_box_image_proc_nesting(VALUE self, VALUE procval)
+{
+    const rb_proc_t *proc;
+    const rb_cref_t *cref;
+    VALUE nesting = rb_ary_new();
+
+    GetProcPtr(procval, proc);
+    if (vm_block_type(&proc->block) != block_type_iseq) return Qnil;
+    for (cref = rb_vm_get_cref(proc->block.as.captured.ep); cref && CREF_NEXT(cref); cref = CREF_NEXT(cref)) {
+        rb_ary_push(nesting, CREF_CLASS(cref));
+    }
+    return nesting;
+}
 
 void
 Init_Proc(void)

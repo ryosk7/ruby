@@ -1011,7 +1011,9 @@ load_prism_parse(VALUE args_ptr)
     pm_parse_result_t *result = &args->result;
     VALUE fname = args->fname;
 
-    VALUE error = pm_load_parse_file(result, fname, NULL);
+    /* A restricted box keeps the source lines of its code, for Ruby::Box::Image. */
+    VALUE script_lines;
+    VALUE error = pm_load_parse_file(result, fname, rb_box_gated() ? &script_lines : NULL);
     if (error != Qnil) {
         args->error = error;
         return Qnil;

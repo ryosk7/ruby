@@ -162,8 +162,17 @@ int rb_box_access(const rb_box_t *box, VALUE path, int mode, bool effective);
 /* ruby_getcwd(), except that a restricted box's working directory is its project. */
 VALUE rb_box_gated_cwd(void);
 
-/* B3: a deep copy of plain data, for what crosses into or out of a restricted box; TypeError for anything else. */
+/* A copy of plain data, for what crosses into or out of a restricted box; TypeError for anything else. */
 VALUE rb_box_copy(VALUE obj); /* ractor.c */
+
+/* Ruby::Box::Image helpers (proc.c). */
+VALUE rb_box_image_env_levels(VALUE self, VALUE binding);
+VALUE rb_box_image_method_info(VALUE self, VALUE method);
+VALUE rb_box_image_node_id(VALUE self, VALUE iseq);
+VALUE rb_box_image_proc_nesting(VALUE self, VALUE proc);
+/* Code compiled with a restricted box's authority keeps its source lines, for the box image. */
+bool rb_keep_script_lines_p(void);
+extern int ruby_box_compiling_restricted; /* vm.c: Ruby::Box#eval compiling for a restricted box */
 
 /* Budgets and stopping (B5). */
 void rb_box_charge_alloc(size_t bytes, bool may_raise);

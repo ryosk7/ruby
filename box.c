@@ -1803,6 +1803,12 @@ box_eval_body(VALUE ptr)
 }
 
 static VALUE
+box_compile_eval(VALUE str)
+{
+    return (VALUE)rb_iseq_compile_iseq(str, rb_str_new_cstr("eval"));
+}
+
+static VALUE
 box_eval_labeled(VALUE box_value, VALUE str, const char *label)
 {
     struct box_eval e;
@@ -1813,7 +1819,17 @@ box_eval_labeled(VALUE box_value, VALUE str, const char *label)
 
     StringValue(str);
 
-    e.iseq = rb_iseq_compile_iseq(str, rb_str_new_cstr("eval"));
+    if (BOX_RESTRICTED_P(e.box)) {
+        int state;
+        ruby_box_compiling_restricted++;
+        iseq_value = rb_protect(box_compile_eval, str, &state);
+        ruby_box_compiling_restricted--;
+        if (state) rb_jump_tag(state);
+        e.iseq = (const rb_iseq_t *)iseq_value;
+    }
+    else {
+        e.iseq = rb_iseq_compile_iseq(str, rb_str_new_cstr("eval"));
+    }
     VM_ASSERT(e.iseq);
     if (label) {
         struct rb_iseq_constant_body *body = ISEQ_BODY(e.iseq);
@@ -2571,6 +2587,14 @@ Init_Box(void)
     rb_define_method(rb_cBox, "require_relative", rb_box_require_relative, 1);
     rb_define_method(rb_cBox, "eval", rb_box_eval, 1);
     rb_define_method(rb_cBox, "const_set", rb_box_const_set, 2);
+    {
+        /* The C half of Ruby::Box::Image (lib/box/image.rb). */
+        VALUE image = rb_define_module_under(rb_cBox, "Image");
+        rb_define_module_function(image, "env_levels", rb_box_image_env_levels, 1);
+        rb_define_module_function(image, "method_info", rb_box_image_method_info, 1);
+        rb_define_module_function(image, "node_id", rb_box_image_node_id, 1);
+        rb_define_module_function(image, "proc_nesting", rb_box_image_proc_nesting, 1);
+    }
     rb_define_method(rb_cBox, "stop", rb_box_stop, 0);
     rb_eBoxStopped = rb_define_class_under(rb_cBox, "Stopped", rb_eStandardError);
 

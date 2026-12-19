@@ -1896,7 +1896,7 @@ pm_eval_make_iseq(VALUE src, VALUE fname, int line,
     pm_options_scope_init(pm_options_scope_mut(result.options, scopes_count), 0);
 
     VALUE script_lines;
-    VALUE error = pm_parse_string(&result, src, fname, ruby_vm_keep_script_lines ? &script_lines : NULL);
+    VALUE error = pm_parse_string(&result, src, fname, rb_keep_script_lines_p() ? &script_lines : NULL);
 
     // If the parse failed, clean up and raise.
     if (error != Qnil) {
@@ -2029,7 +2029,7 @@ eval_make_iseq(VALUE src, VALUE fname, int line,
     }
 
     rb_parser_set_context(parser, parent, FALSE);
-    if (ruby_vm_keep_script_lines) rb_parser_set_script_lines(parser);
+    if (rb_keep_script_lines_p()) rb_parser_set_script_lines(parser);
     ast_value = rb_parser_compile_string_path(parser, fname, src, line);
 
     ast = rb_ruby_ast_data_get(ast_value);
