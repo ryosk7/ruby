@@ -3402,6 +3402,15 @@ rb_zjit_extract_values_from_stack_map(const rb_execution_context_t *ec, rb_contr
 }
 #endif
 
+static const rb_box_t *box_of_ruby_frame(const rb_control_frame_t *cfp);
+
+static bool
+box_stopped_frame_p(const rb_execution_context_t *ec, const rb_control_frame_t *cfp)
+{
+    const rb_box_t *stopping = rb_ec_thread_ptr(ec)->stopping_box;
+    return stopping && rb_box_reachable_p(stopping, box_of_ruby_frame(cfp));
+}
+
 static inline VALUE
 vm_exec_handle_exception(rb_execution_context_t *ec, enum ruby_tag_type state, VALUE errinfo)
 {
@@ -3555,6 +3564,9 @@ vm_exec_handle_exception(rb_execution_context_t *ec, enum ruby_tag_type state, V
                     }
                 }
             }
+        }
+        else if (state == TAG_FATAL && box_stopped_frame_p(ec, cfp)) {
+            /* a stopped box's own ensure clauses do not run: the box's code has ended */
         }
         else {
             ct = ISEQ_BODY(CFP_ISEQ(cfp))->catch_table;

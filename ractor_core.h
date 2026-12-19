@@ -260,6 +260,8 @@ struct rb_ractor_postmortem_frees {
 void rb_ractor_postmortem(rb_thread_t *th, struct rb_ractor_postmortem_frees *pf);
 void rb_ractor_postmortem_free(const struct rb_ractor_postmortem_frees *pf);
 void rb_ractor_cancel_creation(rb_ractor_t *r, rb_thread_t *th);
+void rb_ractor_lock(rb_ractor_t *r);
+void rb_ractor_unlock(rb_ractor_t *r);
 void rb_ractor_blocking_threads_inc(rb_ractor_t *r, const char *file, int line); // TODO: file, line only for RUBY_DEBUG_LOG
 void rb_ractor_blocking_threads_dec(rb_ractor_t *r, const char *file, int line); // TODO: file, line only for RUBY_DEBUG_LOG
 

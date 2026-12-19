@@ -158,6 +158,19 @@ ractor_unlock_self(rb_ractor_t *cr, const char *file, int line)
 #define RACTOR_LOCK_SELF(r) ractor_lock_self(r, __FILE__, __LINE__)
 #define RACTOR_UNLOCK_SELF(r) ractor_unlock_self(r, __FILE__, __LINE__)
 
+/* Another Ractor's lock, under which its set of threads does not change. */
+void
+rb_ractor_lock(rb_ractor_t *r)
+{
+    RACTOR_LOCK(r);
+}
+
+void
+rb_ractor_unlock(rb_ractor_t *r)
+{
+    RACTOR_UNLOCK(r);
+}
+
 void
 rb_ractor_lock_self(rb_ractor_t *r)
 {

@@ -1552,6 +1552,9 @@ typedef struct rb_thread_struct {
     struct ccan_list_node lt_node; // managed by a ractor (r->threads.set)
     VALUE self;
     const struct rb_box_struct *box_owner; // the restricted box that created the thread, or NULL
+    const struct rb_box_struct *stopping_box; // set when that box (or an ancestor) is stopped: the thread ends
+    bool box_cpu_charged;
+    double box_cpu_start;     // the native thread's CPU time when the thread started: native threads are reused
     rb_ractor_t *ractor;
     rb_vm_t *vm;
     struct rb_native_thread *nt;
