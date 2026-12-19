@@ -1096,6 +1096,8 @@ rb_box_s_current(VALUE recv)
     box = rb_vm_current_box(GET_EC());
     VM_ASSERT(box && box->box_object);
     box_check_reachable(box, "Ruby::Box.current of another box");
+    /* B3: the box object is the main box's, with whatever state it set on it. */
+    if (rb_box_gated()) rb_box_deny("Ruby::Box.current in a restricted box");
     return box->box_object;
 }
 
@@ -1806,7 +1808,21 @@ box_eval_labeled(VALUE box_value, VALUE str, const char *label)
 static VALUE
 rb_box_eval(VALUE box_value, VALUE str)
 {
-    return box_eval_labeled(box_value, str, NULL);
+    VALUE result = box_eval_labeled(box_value, str, NULL);
+    /* B3: the result of a restricted box leaves as a copy of plain data. */
+    return BOX_RESTRICTED_P(rb_get_box_t(box_value)) ? rb_box_copy(result) : result;
+}
+
+/* B3: a constant set on a restricted box from outside is a copy of plain data. */
+static VALUE
+rb_box_const_set(VALUE box_value, VALUE name, VALUE value)
+{
+    VALUE args[2];
+
+    if (BOX_RESTRICTED_P(rb_get_box_t(box_value))) value = rb_box_copy(value);
+    args[0] = name;
+    args[1] = value;
+    return rb_call_super(2, args);
 }
 
 static int box_experimental_warned = 0;
@@ -2166,6 +2182,7 @@ Init_Box(void)
     rb_define_method(rb_cBox, "require", rb_box_require, 1);
     rb_define_method(rb_cBox, "require_relative", rb_box_require_relative, 1);
     rb_define_method(rb_cBox, "eval", rb_box_eval, 1);
+    rb_define_method(rb_cBox, "const_set", rb_box_const_set, 2);
     rb_define_method(rb_cBox, "stop", rb_box_stop, 0);
     rb_eBoxStopped = rb_define_class_under(rb_cBox, "Stopped", rb_eStandardError);
 

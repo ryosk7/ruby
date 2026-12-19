@@ -9,6 +9,7 @@
 #include "vm_sync.h"
 #include "ractor_core.h"
 #include "internal/box.h"
+#include "internal/class.h"
 #include "internal/complex.h"
 #include "internal/error.h"
 #include "internal/gc.h"
@@ -2117,6 +2118,46 @@ ractor_copy(VALUE obj)
     else {
         rb_raise(rb_eRactorError, "can not copy the object");
     }
+}
+
+/*
+ * B3: what crosses into or out of a restricted Ruby::Box is a deep copy of plain data: nil, true, false, numbers,
+ * symbols, strings, arrays, hashes and ranges, of exactly those classes and with no singleton class. Anything else
+ * (a class, a proc, an instance of a class of either box) would hand the other side a reference to live code or
+ * state, so it is refused.
+ */
+static bool
+box_plain_p(VALUE obj)
+{
+    VALUE klass;
+
+    if (SPECIAL_CONST_P(obj)) return true;
+    klass = RBASIC_CLASS(obj);
+    if (!klass || RCLASS_SINGLETON_P(klass)) return false;
+    return klass == rb_cString || klass == rb_cArray || klass == rb_cHash || klass == rb_cInteger ||
+           klass == rb_cFloat || klass == rb_cSymbol || klass == rb_cRational || klass == rb_cComplex ||
+           klass == rb_cRange;
+}
+
+static enum obj_traverse_iterator_result
+box_copy_enter(VALUE obj, struct obj_traverse_replace_data *data)
+{
+    if (!box_plain_p(obj)) {
+        rb_raise(rb_eTypeError, "only plain data crosses a restricted Ruby::Box (nil, true, false, numbers, symbols, "
+                 "strings, arrays, hashes, ranges), not %"PRIsVALUE, rb_obj_class(obj));
+    }
+    if (RB_TYPE_P(obj, T_HASH) && !NIL_P(RHASH_IFNONE(obj))) {
+        rb_raise(rb_eTypeError, "a Hash with a default value does not cross a restricted Ruby::Box");
+    }
+    return copy_enter(obj, data);
+}
+
+VALUE
+rb_box_copy(VALUE obj)
+{
+    VALUE val = rb_obj_traverse_replace(obj, box_copy_enter, copy_leave, false);
+    if (UNDEF_P(val)) rb_raise(rb_eTypeError, "the object can not be copied across a restricted Ruby::Box");
+    return val;
 }
 
 // Ractor local storage
