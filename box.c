@@ -567,8 +567,9 @@ rb_box_check_load(const rb_box_t *box, VALUE path, int type)
         if (type == 'r' && RSTRING_LEN(rel) > 3 && strcmp(RSTRING_END(rel) - 3, ".rb") == 0) return;
         if (type == 's' && box_extension_allowed_p(box_gem_extension(rel))) return;
     }
+    /* The project's Ruby: the box may already read and eval it, and it runs with the box's rights. */
     rel = box_below(real, box->policy.project);
-    if (type == 'r' && !NIL_P(rel) && RSTRING_LEN(rel) > 5 && memcmp(RSTRING_PTR(rel), ".rax/", 5) == 0) return;
+    if (type == 'r' && !NIL_P(rel) && RSTRING_LEN(rel) > 3 && strcmp(RSTRING_END(rel) - 3, ".rb") == 0) return;
   deny:
     rb_raise(rb_eSecurityError, "loading %"PRIsVALUE" is not allowed in a restricted Ruby::Box", path);
 }

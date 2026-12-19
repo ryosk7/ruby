@@ -2082,6 +2082,7 @@ class TestBox < Test::Unit::TestCase
         assert_raise(SecurityError) { box.eval("RubyVM::InstructionSequence.load_from_binary(RubyVM::InstructionSequence.compile('1').to_binary)") }
         assert_equal '{"a":1}', box.eval("require 'json'; JSON.generate(a: 1)")
         assert_equal 2, box.eval("Dir.mkdir('.rax'); File.write('.rax/h.rb', 'H = 2'); require File.join(Dir.pwd, '.rax/h'); H")
+        assert_equal 3, box.eval("Dir.mkdir('lib'); File.write('lib/l.rb', 'L = 3'); require_relative File.join(Dir.pwd, 'lib/l'); L")
 
         assert_nil box.eval("ENV['HOME']")
         box.eval("ENV['RAX_BOX_ENV'] = 'box'")
