@@ -632,14 +632,15 @@ box_gem_extension(VALUE rel)
     return rb_str_new_cstr(q);
 }
 
+/* rel ends in ext: DLEXT for a file (".bundle" on macOS), ".so" for a statically linked extension's name. */
 static bool
-box_extension_allowed_p(VALUE rel)
+box_extension_allowed_p(VALUE rel, const char *ext)
 {
     const char *p = RSTRING_PTR(rel), *dot = strrchr(p, '.');
     long n;
     const char *const *e;
 
-    if (!dot || strcmp(dot, DLEXT) != 0) return false;
+    if (!dot || strcmp(dot, ext) != 0) return false;
     n = dot - p;
     if (n > 4 && memcmp(p, "enc/", 4) == 0 && !memchr(p, '.', n)) return true; /* encodings and transcoders */
     for (e = box_extension_allowlist; *e; e++) {
@@ -657,7 +658,7 @@ rb_box_check_load(const rb_box_t *box, VALUE path, int type)
     if (!box) return;
     /* A statically linked extension is code already in the binary, named as "name.so". */
     if (type == 's' && RSTRING_PTR(path)[0] != '/' && rb_static_ext_p(RSTRING_PTR(path))) {
-        if (box_extension_allowed_p(path)) return;
+        if (box_extension_allowed_p(path, ".so")) return;
         goto deny;
     }
     real = rb_check_realpath(Qnil, path, NULL);
@@ -667,7 +668,7 @@ rb_box_check_load(const rb_box_t *box, VALUE path, int type)
         rel = box_below(real, RARRAY_AREF(box_stdlib_roots, i));
         if (NIL_P(rel)) continue;
         if (type == 'r' && RSTRING_LEN(rel) > 3 && strcmp(RSTRING_END(rel) - 3, ".rb") == 0) return;
-        if (type == 's' && box_extension_allowed_p(box_gem_extension(rel))) return;
+        if (type == 's' && box_extension_allowed_p(box_gem_extension(rel), DLEXT)) return;
     }
     /* The project's Ruby: the box may already read and eval it, and it runs with the box's rights. */
     rel = box_below(real, box->policy.project);
