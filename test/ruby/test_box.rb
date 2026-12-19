@@ -1523,4 +1523,22 @@ class TestBox < Test::Unit::TestCase
       end
     end;
   end
+
+  def test_ractors_require_in_their_box
+    assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
+    begin;
+      require "tmpdir"
+      Dir.mktmpdir do |root|
+        project = File.join(root, "project")
+        Dir.mkdir(project)
+        File.write(File.join(root, "outside.rb"), "$outside_loaded = true")
+        box = Ruby::Box.new(project: project, cpu_seconds: 10, memory_bytes: 1 << 28)
+        assert_equal "x", box.eval("Ractor.new { require 'stringio'; StringIO.new('x').read }.value")
+        assert_raise(Ractor::RemoteError) { box.eval("Ractor.new { require #{File.join(root, 'outside.rb').dump} }.value") }
+        assert_nil $outside_loaded
+        assert_equal 2, Ruby::Box.new.eval("1 + 1")
+        assert_not_include Object.ancestors.map(&:inspect), "<RactorRequire>"
+      end
+    end;
+  end
 end

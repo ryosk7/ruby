@@ -395,7 +395,9 @@ cancel_single_ractor_mode(void)
     RUBY_DEBUG_LOG("enable multi-ractor mode");
 
     ruby_single_main_ractor = NULL;
-    rb_funcall(rb_cRactor, rb_intern("_activated"), 0);
+    /* With boxes on, Ruby::Box::Loader#require, before Kernel in every box, sends a require to the main ractor: a
+     * prepend to Kernel would change the ancestry of Kernel's includers in every box. */
+    if (!rb_box_available()) rb_funcall(rb_cRactor, rb_intern("_activated"), 0);
 }
 
 static void
@@ -2458,6 +2460,9 @@ ractor_shareable_proc(rb_execution_context_t *ec, VALUE replace_self, bool is_la
 struct cross_ractor_require {
     VALUE port;
     bool raised;
+    /* The box of the ractor's code that asked: the main ractor runs the require or autoload there, under its gates.
+     * The ractor's frames keep the box alive while it waits. */
+    const rb_box_t *box;
 
     union {
         struct {
@@ -2490,8 +2495,18 @@ static const rb_data_type_t cross_ractor_require_data_type = {
     0, 0, RUBY_TYPED_FREE_IMMEDIATELY | RUBY_TYPED_WB_PROTECTED | RUBY_TYPED_DECL_MARKING | RUBY_TYPED_EMBEDDABLE
 };
 
+static VALUE require_body_in_box(VALUE crr_obj, VALUE _);
+
 static VALUE
 require_body(VALUE crr_obj)
+{
+    struct cross_ractor_require *crr;
+    TypedData_Get_Struct(crr_obj, struct cross_ractor_require, &cross_ractor_require_data_type, crr);
+    return rb_box_call_in(crr->box, require_body_in_box, crr_obj, Qnil);
+}
+
+static VALUE
+require_body_in_box(VALUE crr_obj, VALUE _)
 {
     struct cross_ractor_require *crr;
     TypedData_Get_Struct(crr_obj, struct cross_ractor_require, &cross_ractor_require_data_type, crr);
@@ -2590,6 +2605,7 @@ rb_ractor_require(VALUE feature, bool silent)
     RB_OBJ_WRITE(crr_obj, &crr->port, rb_ractor_make_shareable(ractor_port_new(GET_RACTOR())));
     crr->raised = false;
     crr->silent = silent;
+    crr->box = rb_box_of_caller();
 
     rb_execution_context_t *ec = GET_EC();
     rb_ractor_t *main_r = GET_VM()->ractor.main_ractor;
@@ -2618,11 +2634,19 @@ ractor_require(rb_execution_context_t *ec, VALUE self, VALUE feature)
 }
 
 static VALUE
-autoload_load_body(VALUE crr_obj)
+autoload_load_in_box(VALUE crr_obj, VALUE _)
 {
     struct cross_ractor_require *crr;
     TypedData_Get_Struct(crr_obj, struct cross_ractor_require, &cross_ractor_require_data_type, crr);
     return rb_autoload_load(crr->as.autoload.module, crr->as.autoload.name);
+}
+
+static VALUE
+autoload_load_body(VALUE crr_obj)
+{
+    struct cross_ractor_require *crr;
+    TypedData_Get_Struct(crr_obj, struct cross_ractor_require, &cross_ractor_require_data_type, crr);
+    return rb_box_call_in(crr->box, autoload_load_in_box, crr_obj, Qnil);
 }
 
 static VALUE
@@ -2640,6 +2664,7 @@ rb_ractor_autoload_load(VALUE module, ID name)
 
     RB_OBJ_WRITE(crr_obj, &crr->as.autoload.module, module);
     RB_OBJ_WRITE(crr_obj, &crr->as.autoload.name, name);
+    crr->box = rb_box_of_caller();
     RB_OBJ_WRITE(crr_obj, &crr->port, rb_ractor_make_shareable(ractor_port_new(GET_RACTOR())));
 
     rb_execution_context_t *ec = GET_EC();

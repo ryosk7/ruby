@@ -17,6 +17,7 @@
 #include "ruby/internal/globals.h"
 #include "ruby/util.h"
 #include "vm_core.h"
+#include "ractor_core.h"
 #include "darray.h"
 #include "yjit.h"
 #include "zjit.h"
@@ -1892,6 +1893,11 @@ rb_box_inspect(VALUE obj)
 static VALUE
 rb_box_loading_func(int argc, VALUE *argv, VALUE _self)
 {
+    /* A require in a ractor other than the main one runs in the main ractor, before any Ruby-level require. */
+    if (!rb_ractor_main_p() && rb_frame_this_func() == rb_intern("require")) {
+        rb_check_arity(argc, 1, 1);
+        return rb_ractor_require(argv[0], false);
+    }
     rb_vm_frame_flag_set_box_require(GET_EC());
     return rb_call_super(argc, argv);
 }
