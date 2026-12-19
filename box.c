@@ -1053,7 +1053,7 @@ box_initialize(int argc, VALUE *argv, VALUE box_value)
         ruby_box_restricted_exist = true;
         box->is_restricted = true;
         rb_vm_call_cfunc_in_box(box->top_self, box_hide_handles, Qnil, Qnil,
-                                rb_str_new_cstr("<restricted box>"), (const rb_box_t *)box);
+                                rb_str_new_cstr("<main>"), (const rb_box_t *)box);
     }
 
     return box_value;
