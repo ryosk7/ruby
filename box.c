@@ -594,13 +594,28 @@ rb_box_stat(const rb_box_t *box, VALUE path, struct stat *st, bool follow)
             return r;
         }
     }
-    fd = rb_box_open(box, path, BOX_SEARCH, 0);
-    if (fd < 0) return -1;
-    r = fstat(fd, st);
-    e = errno;
-    close(fd);
-    errno = e;
-    return r;
+    /* Walked to the directory that holds it, links resolved below the root, and stat'ed there by name: opening it
+     * would need O_PATH, which only Linux has (macOS's O_SEARCH opens directories only). */
+    {
+        int dirfd, tries;
+        VALUE rel;
+        char name[NAME_MAX + 1];
+
+        if (!box_resolve(box, path, false, &dirfd, &rel)) return -1;
+        for (tries = 0; tries < BOX_MAX_LINKS; tries++) {
+            fd = box_walk(dirfd, RSTRING_PTR(rel), true, name);
+            if (fd < 0) return -1;
+            r = fstatat(fd, name, st, AT_SYMLINK_NOFOLLOW);
+            e = errno;
+            close(fd);
+            if (r == 0 && S_ISLNK(st->st_mode)) continue; /* swapped for a link since the walk */
+            errno = e;
+            RB_GC_GUARD(rel);
+            return r;
+        }
+        errno = ELOOP;
+        return -1;
+    }
 }
 
 /* --- System gates: code loading ------------------------------------------------------------------------------- */
