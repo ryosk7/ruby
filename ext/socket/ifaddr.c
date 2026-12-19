@@ -93,6 +93,7 @@ get_ifaddrs(VALUE self)
 static VALUE
 rsock_getifaddrs(void)
 {
+    rb_box_check_capability("Socket.getifaddrs");
     int ret;
     int numifaddrs, i;
     struct ifaddrs *ifaddrs, *ifa;

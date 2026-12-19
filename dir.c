@@ -105,6 +105,7 @@ char *strchr(char*,char);
 #include "encindex.h"
 #include "id.h"
 #include "internal.h"
+#include "internal/box.h"
 #include "internal/array.h"
 #include "internal/dir.h"
 #include "internal/encoding.h"
@@ -608,6 +609,16 @@ dir_initialize(rb_execution_context_t *ec, VALUE dir, VALUE dirname, VALUE enc)
     RB_OBJ_WRITE(dir, &dp->path, Qnil);
     dp->enc = fsenc;
     path = RSTRING_PTR(dirname);
+    if (rb_box_gated()) {
+        int fd = rb_box_open(rb_box_gated(), dirname, O_RDONLY | O_DIRECTORY, 0);
+        if (fd < 0 || !(dp->dir = fdopendir(fd))) {
+            int e = errno;
+            if (fd >= 0) close(fd);
+            rb_syserr_fail_path(e, orig);
+        }
+        RB_OBJ_WRITE(dir, &dp->path, orig);
+        return dir;
+    }
     dp->dir = opendir_without_gvl(path);
     if (dp->dir == NULL) {
         int e = errno;
@@ -681,6 +692,7 @@ nogvl_fdopendir(void *fd)
 static VALUE
 dir_s_for_fd(VALUE klass, VALUE fd)
 {
+    rb_box_check("Dir.for_fd");
     struct dir_data *dp;
     VALUE dir = TypedData_Make_Struct(klass, struct dir_data, &dir_data_type, dp);
 
@@ -1301,6 +1313,7 @@ chdir_path(VALUE path, bool yield_path)
 static VALUE
 dir_s_chdir(int argc, VALUE *argv, VALUE obj)
 {
+    rb_box_check("Dir.chdir");
     VALUE path = Qnil;
 
     if (rb_check_arity(argc, 0, 1) == 1) {
@@ -1417,6 +1430,7 @@ fchdir_restore(VALUE v)
 static VALUE
 dir_s_fchdir(VALUE klass, VALUE fd_value)
 {
+    rb_box_check("Dir.fchdir");
     int fd = RB_NUM2INT(fd_value);
 
     if (chdir_alone_block_p()) {
@@ -1481,7 +1495,7 @@ rb_dir_getwd_ospath(void)
     VALUE path_guard;
 
     path_guard = rb_imemo_tmpbuf_new();
-    path = ruby_getcwd();
+    path = rb_box_getcwd();
     rb_imemo_tmpbuf_set_ptr(path_guard, path);
 #ifdef __APPLE__
     cwd = rb_str_normalize_ospath(path, strlen(path));
@@ -1571,6 +1585,7 @@ nogvl_chroot(void *dirname)
 static VALUE
 dir_s_chroot(VALUE dir, VALUE path)
 {
+    rb_box_check("Dir.chroot");
     path = check_dirname(path);
     if (IO_WITHOUT_GVL_INT(nogvl_chroot, (void *)RSTRING_PTR(path)) == -1)
         rb_sys_fail_path(path);
@@ -1610,6 +1625,18 @@ nogvl_mkdir(void *ptr)
  * See {File Permissions}[rdoc-ref:File@File+Permissions].
  * Note that argument +permissions+ is ignored on Windows.
  */
+static int
+box_mkdir_at(int dirfd, const char *leaf, void *mode)
+{
+    return mkdirat(dirfd, leaf, *(mode_t *)mode);
+}
+
+static int
+box_rmdir_at(int dirfd, const char *leaf, void *_)
+{
+    return unlinkat(dirfd, leaf, AT_REMOVEDIR);
+}
+
 static VALUE
 dir_s_mkdir(int argc, VALUE *argv, VALUE obj)
 {
@@ -1625,6 +1652,10 @@ dir_s_mkdir(int argc, VALUE *argv, VALUE obj)
     }
 
     path = check_dirname(path);
+    if (rb_box_gated()) {
+        if (rb_box_at(rb_box_gated(), path, true, box_mkdir_at, &m.mode) < 0) rb_sys_fail_path(path);
+        return INT2FIX(0);
+    }
     m.path = RSTRING_PTR(path);
     r = IO_WITHOUT_GVL_INT(nogvl_mkdir, &m);
     if (r < 0)
@@ -1658,6 +1689,10 @@ dir_s_rmdir(VALUE obj, VALUE dir)
     int r;
 
     dir = check_dirname(dir);
+    if (rb_box_gated()) {
+        if (rb_box_at(rb_box_gated(), dir, true, box_rmdir_at, NULL) < 0) rb_sys_fail_path(dir);
+        return INT2FIX(0);
+    }
     p = RSTRING_PTR(dir);
     r = IO_WITHOUT_GVL_INT(nogvl_rmdir, (void *)p);
     if (r < 0)
@@ -1804,8 +1839,19 @@ nogvl_stat(void *args)
 
 /* System call with warning */
 static int
+box_glob_stat(int fd, const char *path, struct stat *pst, bool follow)
+{
+    if (fd != AT_FDCWD) {
+        errno = EACCES;  /* glob with base: is not offered in a restricted box */
+        return -1;
+    }
+    return rb_box_stat(rb_box_gated(), rb_str_new_cstr(path), pst, follow);
+}
+
+static int
 do_stat(int fd, size_t baselen, const char *path, struct stat *pst, int flags, rb_encoding *enc)
 {
+    if (rb_box_gated()) return box_glob_stat(fd, path, pst, true);
 #if USE_OPENDIR_AT
     struct fstatat_args args;
     args.fd = fd;
@@ -1838,6 +1884,7 @@ nogvl_lstat(void *args)
 static int
 do_lstat(int fd, size_t baselen, const char *path, struct stat *pst, int flags, rb_encoding *enc)
 {
+    if (rb_box_gated()) return box_glob_stat(fd, path, pst, false);
 #if USE_OPENDIR_AT
     struct fstatat_args args;
     args.fd = fd;
@@ -1949,6 +1996,12 @@ do_opendir(const int basefd, size_t baselen, const char *path, int flags, rb_enc
         path = RSTRING_PTR(tmp);
     }
 #endif
+    if (rb_box_gated()) {
+        int fd = basefd == AT_FDCWD ? rb_box_open(rb_box_gated(), rb_str_new_cstr(*path ? path : "."), O_RDONLY | O_DIRECTORY, 0) : (errno = EACCES, -1);
+        dirp = fd >= 0 ? fdopendir(fd) : NULL;
+        if (!dirp && fd >= 0) close(fd);
+    }
+    else
     dirp = opendir_at(basefd, at_subpath(basefd, baselen, path));
     if (!dirp) {
         int e = errno;

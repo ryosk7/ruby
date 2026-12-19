@@ -43,6 +43,7 @@
 #include "dln.h"
 #include "eval_intern.h"
 #include "internal.h"
+#include "internal/box.h"
 #include "internal/cmdlineopt.h"
 #include "internal/cont.h"
 #include "internal/error.h"
@@ -3063,6 +3064,7 @@ proc_setproctitle(VALUE process, VALUE title)
 static VALUE
 ruby_setproctitle(VALUE title)
 {
+    rb_box_check("Process.setproctitle");
     const char *ptr = StringValueCStr(title);
     setproctitle("%.*s", RSTRING_LENINT(title), ptr);
     return title;
@@ -3071,6 +3073,7 @@ ruby_setproctitle(VALUE title)
 static void
 set_arg0(VALUE val, ID id, VALUE *_)
 {
+    rb_box_check("setting $0");
     if (origarg.argv == 0)
         rb_raise(rb_eRuntimeError, "$0 not initialized");
 

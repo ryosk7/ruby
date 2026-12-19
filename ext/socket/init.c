@@ -433,6 +433,7 @@ rsock_write_nonblock(VALUE sock, VALUE str, VALUE ex)
 static int
 rsock_socket0(int domain, int type, int proto)
 {
+    rb_box_check_capability("opening a socket");
 #ifdef SOCK_CLOEXEC
     type |= SOCK_CLOEXEC;
 #endif

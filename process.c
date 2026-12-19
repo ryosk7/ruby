@@ -1192,6 +1192,7 @@ rb_waitpid(rb_pid_t pid, int *st, int flags)
 static VALUE
 proc_wait(int argc, VALUE *argv)
 {
+    rb_box_check("Process.wait");
     rb_pid_t pid;
     int flags, status;
 
@@ -1388,6 +1389,7 @@ proc_m_wait(int c, VALUE *v, VALUE _)
 static VALUE
 proc_wait2(int argc, VALUE *argv, VALUE _)
 {
+    rb_box_check("Process.wait2");
     VALUE pid = proc_wait(argc, argv);
     if (NIL_P(pid)) return Qnil;
     return rb_assoc_new(pid, rb_last_status_get());
@@ -1412,6 +1414,7 @@ proc_wait2(int argc, VALUE *argv, VALUE _)
 static VALUE
 proc_waitall(VALUE _)
 {
+    rb_box_check("Process.waitall");
     VALUE result;
     rb_pid_t pid;
     int status;
@@ -1504,6 +1507,7 @@ rb_detach_process(rb_pid_t pid)
 static VALUE
 proc_detach(VALUE obj, VALUE pid)
 {
+    rb_box_check("Process.detach");
     return rb_detach_process(NUM2PIDT(pid));
 }
 
@@ -2683,6 +2687,7 @@ rb_execarg_init(int argc, const VALUE *orig_argv, int accept_shell, VALUE execar
 VALUE
 rb_execarg_new(int argc, const VALUE *argv, int accept_shell, int allow_exc_opt)
 {
+    rb_box_check("starting a process");
     VALUE execarg_obj;
     struct rb_execarg *eargp;
     execarg_obj = TypedData_Make_Struct(0, struct rb_execarg, &exec_arg_data_type, eargp);
@@ -4312,6 +4317,7 @@ rb_proc__fork(VALUE _obj)
 static VALUE
 rb_f_fork(VALUE obj)
 {
+    rb_box_check("fork");
     rb_pid_t pid;
 
     pid = rb_call_proc__fork();
@@ -5113,6 +5119,7 @@ proc_getpgid(VALUE obj, VALUE pid)
 static VALUE
 proc_setpgid(VALUE obj, VALUE pid, VALUE pgrp)
 {
+    rb_box_check("Process.setpgid");
     rb_pid_t ipid, ipgrp;
 
     ipid = NUM2PIDT(pid);
@@ -5179,6 +5186,7 @@ static rb_pid_t ruby_setsid(void);
 static VALUE
 proc_setsid(VALUE _)
 {
+    rb_box_check("Process.setsid");
     rb_pid_t pid;
 
     pid = setsid();
@@ -5281,6 +5289,7 @@ proc_getpriority(VALUE obj, VALUE which, VALUE who)
 static VALUE
 proc_setpriority(VALUE obj, VALUE which, VALUE who, VALUE prio)
 {
+    rb_box_check("Process.setpriority");
     int iwhich, iwho, iprio;
 
     iwhich = NUM2INT(which);
@@ -5613,6 +5622,7 @@ proc_getrlimit(VALUE obj, VALUE resource)
 static VALUE
 proc_setrlimit(int argc, VALUE *argv, VALUE obj)
 {
+    rb_box_check("Process.setrlimit");
     VALUE resource, rlim_cur, rlim_max;
     struct rlimit rlim;
 
@@ -6151,6 +6161,7 @@ p_gid_from_name(VALUE self, VALUE id)
 static VALUE
 p_sys_setuid(VALUE obj, VALUE id)
 {
+    rb_box_check("Process::Sys.setuid");
     check_uid_switch();
     if (setuid(OBJ2UID(id)) != 0) rb_sys_fail(0);
     return Qnil;
@@ -6173,6 +6184,7 @@ p_sys_setuid(VALUE obj, VALUE id)
 static VALUE
 p_sys_setruid(VALUE obj, VALUE id)
 {
+    rb_box_check("Process::Sys.setruid");
     check_uid_switch();
     if (setruid(OBJ2UID(id)) != 0) rb_sys_fail(0);
     return Qnil;
@@ -6195,6 +6207,7 @@ p_sys_setruid(VALUE obj, VALUE id)
 static VALUE
 p_sys_seteuid(VALUE obj, VALUE id)
 {
+    rb_box_check("Process::Sys.seteuid");
     check_uid_switch();
     if (seteuid(OBJ2UID(id)) != 0) rb_sys_fail(0);
     return Qnil;
@@ -6219,6 +6232,7 @@ p_sys_seteuid(VALUE obj, VALUE id)
 static VALUE
 p_sys_setreuid(VALUE obj, VALUE rid, VALUE eid)
 {
+    rb_box_check("Process::Sys.setreuid");
     rb_uid_t ruid, euid;
     PREPARE_GETPWNAM;
     check_uid_switch();
@@ -6248,6 +6262,7 @@ p_sys_setreuid(VALUE obj, VALUE rid, VALUE eid)
 static VALUE
 p_sys_setresuid(VALUE obj, VALUE rid, VALUE eid, VALUE sid)
 {
+    rb_box_check("Process::Sys.setresuid");
     rb_uid_t ruid, euid, suid;
     PREPARE_GETPWNAM;
     check_uid_switch();
@@ -6298,6 +6313,7 @@ proc_getuid(VALUE obj)
 static VALUE
 proc_setuid(VALUE obj, VALUE id)
 {
+    rb_box_check("Process.uid=");
     rb_uid_t uid;
 
     check_uid_switch();
@@ -6369,6 +6385,7 @@ setreuid(rb_uid_t ruid, rb_uid_t euid)
 static VALUE
 p_uid_change_privilege(VALUE obj, VALUE id)
 {
+    rb_box_check("Process::UID.change_privilege");
     rb_uid_t uid;
 
     check_uid_switch();
@@ -6535,6 +6552,7 @@ p_uid_change_privilege(VALUE obj, VALUE id)
 static VALUE
 p_sys_setgid(VALUE obj, VALUE id)
 {
+    rb_box_check("Process::Sys.setgid");
     check_gid_switch();
     if (setgid(OBJ2GID(id)) != 0) rb_sys_fail(0);
     return Qnil;
@@ -6557,6 +6575,7 @@ p_sys_setgid(VALUE obj, VALUE id)
 static VALUE
 p_sys_setrgid(VALUE obj, VALUE id)
 {
+    rb_box_check("Process::Sys.setrgid");
     check_gid_switch();
     if (setrgid(OBJ2GID(id)) != 0) rb_sys_fail(0);
     return Qnil;
@@ -6579,6 +6598,7 @@ p_sys_setrgid(VALUE obj, VALUE id)
 static VALUE
 p_sys_setegid(VALUE obj, VALUE id)
 {
+    rb_box_check("Process::Sys.setegid");
     check_gid_switch();
     if (setegid(OBJ2GID(id)) != 0) rb_sys_fail(0);
     return Qnil;
@@ -6603,6 +6623,7 @@ p_sys_setegid(VALUE obj, VALUE id)
 static VALUE
 p_sys_setregid(VALUE obj, VALUE rid, VALUE eid)
 {
+    rb_box_check("Process::Sys.setregid");
     rb_gid_t rgid, egid;
     check_gid_switch();
     rgid = OBJ2GID(rid);
@@ -6629,6 +6650,7 @@ p_sys_setregid(VALUE obj, VALUE rid, VALUE eid)
 static VALUE
 p_sys_setresgid(VALUE obj, VALUE rid, VALUE eid, VALUE sid)
 {
+    rb_box_check("Process::Sys.setresgid");
     rb_gid_t rgid, egid, sgid;
     check_gid_switch();
     rgid = OBJ2GID(rid);
@@ -6699,6 +6721,7 @@ proc_getgid(VALUE obj)
 static VALUE
 proc_setgid(VALUE obj, VALUE id)
 {
+    rb_box_check("Process.gid=");
     rb_gid_t gid;
 
     check_gid_switch();
@@ -6844,6 +6867,7 @@ proc_getgroups(VALUE obj)
 static VALUE
 proc_setgroups(VALUE obj, VALUE ary)
 {
+    rb_box_check("Process.groups=");
     int ngroups, i;
     rb_gid_t *groups;
     VALUE tmp;
@@ -6899,6 +6923,7 @@ proc_setgroups(VALUE obj, VALUE ary)
 static VALUE
 proc_initgroups(VALUE obj, VALUE uname, VALUE base_grp)
 {
+    rb_box_check("Process.initgroups");
     if (initgroups(StringValueCStr(uname), OBJ2GID(base_grp)) != 0) {
         rb_sys_fail(0);
     }
@@ -6941,6 +6966,7 @@ proc_getmaxgroups(VALUE obj)
 static VALUE
 proc_setmaxgroups(VALUE obj, VALUE val)
 {
+    rb_box_check("Process.maxgroups=");
     int ngroups = FIX2INT(val);
     int ngroups_max = get_sc_ngroups_max();
 
@@ -6987,6 +7013,7 @@ static int rb_daemon(int nochdir, int noclose);
 static VALUE
 proc_daemon(int argc, VALUE *argv, VALUE _)
 {
+    rb_box_check("Process.daemon");
     int n, nochdir = FALSE, noclose = FALSE;
 
     switch (rb_check_arity(argc, 0, 2)) {
@@ -7087,6 +7114,7 @@ setregid(rb_gid_t rgid, rb_gid_t egid)
 static VALUE
 p_gid_change_privilege(VALUE obj, VALUE id)
 {
+    rb_box_check("Process::GID.change_privilege");
     rb_gid_t gid;
 
     check_gid_switch();
@@ -7295,6 +7323,7 @@ proc_seteuid(rb_uid_t uid)
 static VALUE
 proc_seteuid_m(VALUE mod, VALUE euid)
 {
+    rb_box_check("Process.euid=");
     check_uid_switch();
     proc_seteuid(OBJ2UID(euid));
     return euid;
@@ -7360,6 +7389,7 @@ rb_seteuid_core(rb_uid_t euid)
 static VALUE
 p_uid_grant_privilege(VALUE obj, VALUE id)
 {
+    rb_box_check("Process::UID.grant_privilege");
     rb_seteuid_core(OBJ2UID(id));
     return id;
 }
@@ -7399,6 +7429,7 @@ proc_getegid(VALUE obj)
 static VALUE
 proc_setegid(VALUE obj, VALUE egid)
 {
+    rb_box_check("Process.egid=");
 #if defined(HAVE_SETRESGID) || defined(HAVE_SETREGID) || defined(HAVE_SETEGID) || defined(HAVE_SETGID)
     rb_gid_t gid;
 #endif
@@ -7669,6 +7700,7 @@ p_uid_sw_ensure(VALUE i)
 static VALUE
 p_uid_switch(VALUE obj)
 {
+    rb_box_check("Process::UID.switch");
     rb_uid_t uid, euid;
 
     check_uid_switch();
@@ -7713,6 +7745,7 @@ p_uid_sw_ensure(VALUE obj)
 static VALUE
 p_uid_switch(VALUE obj)
 {
+    rb_box_check("Process::UID.switch");
     rb_uid_t uid, euid;
 
     check_uid_switch();
@@ -7783,6 +7816,7 @@ p_gid_sw_ensure(VALUE i)
 static VALUE
 p_gid_switch(VALUE obj)
 {
+    rb_box_check("Process::GID.switch");
     rb_gid_t gid, egid;
 
     check_gid_switch();
@@ -7827,6 +7861,7 @@ p_gid_sw_ensure(VALUE obj)
 static VALUE
 p_gid_switch(VALUE obj)
 {
+    rb_box_check("Process::GID.switch");
     rb_gid_t gid, egid;
 
     check_gid_switch();
@@ -8797,6 +8832,7 @@ static VALUE rb_mProcID_Syscall;
 static VALUE
 proc_warmup(VALUE _)
 {
+    rb_box_check("Process.warmup");
     RB_VM_LOCKING() {
         rb_gc_prepare_heap();
     }

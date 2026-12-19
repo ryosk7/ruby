@@ -218,6 +218,7 @@ rsock_init_inetsock(
     VALUE resolv_timeout, VALUE connect_timeout, VALUE open_timeout,
     VALUE _fast_fallback, VALUE _test_mode_settings)
 {
+    rb_box_check_capability("opening a network socket");
     if (!NIL_P(open_timeout) && (!NIL_P(resolv_timeout) || !NIL_P(connect_timeout))) {
         rb_raise(rb_eArgError, "Cannot specify open_timeout along with connect_timeout or resolv_timeout");
     }
@@ -1339,6 +1340,7 @@ rsock_init_inetsock(
     VALUE resolv_timeout, VALUE connect_timeout, VALUE open_timeout,
     VALUE fast_fallback, VALUE test_mode_settings)
 {
+    rb_box_check_capability("opening a network socket");
     if (!NIL_P(open_timeout) && (!NIL_P(resolv_timeout) || !NIL_P(connect_timeout))) {
         rb_raise(rb_eArgError, "Cannot specify open_timeout along with connect_timeout or resolv_timeout");
     }

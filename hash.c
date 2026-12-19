@@ -26,6 +26,7 @@
 #include "debug_counter.h"
 #include "id.h"
 #include "internal.h"
+#include "internal/box.h"
 #include "internal/array.h"
 #include "internal/bignum.h"
 #include "internal/basic_operators.h"
@@ -5435,6 +5436,7 @@ check_envname(const char *name)
 void
 ruby_setenv(const char *name, const char *value)
 {
+    rb_box_check("changing the process environment");
 #if defined(_WIN32)
     VALUE buf;
     WCHAR *wname;

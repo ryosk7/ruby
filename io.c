@@ -126,6 +126,7 @@
 #include "encindex.h"
 #include "id.h"
 #include "internal.h"
+#include "internal/box.h"
 #include "internal/class.h"
 #include "internal/encoding.h"
 #include "internal/error.h"
@@ -5886,6 +5887,13 @@ rb_io_close(VALUE io)
  *  Related: IO#close_read, IO#close_write, IO#closed?.
  */
 
+/* The process's standard streams are not a restricted box's to close or redirect. */
+static void
+box_check_std(const rb_io_t *fptr, const char *what)
+{
+    if (fptr->fd >= 0 && fptr->fd <= 2) rb_box_check(what);
+}
+
 static VALUE
 rb_io_close_m(VALUE io)
 {
@@ -5893,6 +5901,7 @@ rb_io_close_m(VALUE io)
     if (fptr->fd < 0) {
         return Qnil;
     }
+    box_check_std(fptr, "closing a standard stream");
     rb_io_close(io);
     return Qnil;
 }
@@ -6010,6 +6019,7 @@ rb_io_close_read(VALUE io)
 
     fptr = rb_io_get_fptr(rb_io_taint_check(io));
     if (fptr->fd < 0) return Qnil;
+    box_check_std(fptr, "closing a standard stream");
     if (is_socket(fptr->fd, fptr->pathv)) {
 #ifndef SHUT_RD
 # define SHUT_RD 0
@@ -6084,6 +6094,7 @@ rb_io_close_write(VALUE io)
     write_io = GetWriteIO(io);
     fptr = rb_io_get_fptr(rb_io_taint_check(write_io));
     if (fptr->fd < 0) return Qnil;
+    box_check_std(fptr, "closing a standard stream");
     if (is_socket(fptr->fd, fptr->pathv)) {
 #ifndef SHUT_WR
 # define SHUT_WR 1
@@ -7161,6 +7172,14 @@ rb_sysopen(VALUE fname, int oflags, mode_t perm)
     StringValueCStr(data.fname);
     data.oflags = oflags;
     data.perm = perm;
+
+    if (rb_box_gated()) {
+        TRY_WITH_GC((fd = rb_box_open(rb_box_gated(), data.fname, oflags, perm)) >= 0) {
+            rb_syserr_fail_path(first_errno, fname);
+        }
+        rb_update_max_fd(fd);
+        return fd;
+    }
 
     TRY_WITH_GC((fd = rb_sysopen_internal(&data)) >= 0) {
         rb_syserr_fail_path(first_errno, fname);
@@ -8414,6 +8433,7 @@ io_reopen(VALUE io, VALUE nfile)
     nfile = rb_io_get_io(nfile);
     GetOpenFile(io, fptr);
     GetOpenFile(nfile, orig);
+    box_check_std(fptr, "reopening a standard stream");
 
     if (fptr == orig) return io;
     if (RUBY_IO_EXTERNAL_P(fptr)) {
@@ -8556,6 +8576,7 @@ rb_io_reopen(int argc, VALUE *argv, VALUE file)
     FilePathValue(fname);
     rb_io_taint_check(file);
     fptr = RFILE(file)->fptr;
+    if (fptr) box_check_std(fptr, "reopening a standard stream");
     if (!fptr) {
         fptr = RFILE(file)->fptr = ZALLOC(rb_io_t);
     }
@@ -9614,6 +9635,7 @@ io_initialize(VALUE io, VALUE fnum, VALUE vmode, VALUE opt)
     struct stat st;
 #endif
 
+    rb_box_check("wrapping a file descriptor in an IO");
     rb_io_extract_modeenc(&vmode, 0, opt, &oflags, &fmode, &convconfig);
 
     fd = NUM2INT(fnum);
@@ -11583,6 +11605,7 @@ rb_io_ioctl(int argc, VALUE *argv, VALUE io)
 {
     VALUE req, arg;
 
+    rb_box_check("IO#ioctl");
     rb_scan_args(argc, argv, "11", &req, &arg);
     return rb_ioctl(io, req, arg);
 }
@@ -11672,6 +11695,11 @@ rb_io_fcntl(int argc, VALUE *argv, VALUE io)
     VALUE req, arg;
 
     rb_scan_args(argc, argv, "11", &req, &arg);
+    if (rb_box_gated()) {
+        /* Flags of the box's own descriptors; nothing that duplicates, locks across processes or signals. */
+        int cmd = NUM2INT(req);
+        if (cmd != F_GETFL && cmd != F_SETFL && cmd != F_GETFD && cmd != F_SETFD) rb_box_check("IO#fcntl");
+    }
     return rb_fcntl(io, req, arg);
 }
 #else
@@ -11709,6 +11737,7 @@ rb_io_fcntl(int argc, VALUE *argv, VALUE io)
 static VALUE
 rb_f_syscall(int argc, VALUE *argv, VALUE _)
 {
+    rb_box_check("syscall");
     VALUE arg[8];
 #if SIZEOF_VOIDP == 8 && defined(HAVE___SYSCALL) && SIZEOF_INT != 8 /* mainly *BSD */
 # define SYSCALL __syscall

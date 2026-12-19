@@ -299,6 +299,9 @@ int Rconnect(int, const struct sockaddr *, socklen_t);
 
 #include "constdefs.h"
 
+/* Raises SecurityError with the authority of a restricted Ruby::Box. */
+void rb_box_check_capability(const char *what);
+
 #define SockAddrStringValue(v) rsock_sockaddr_string_value(&(v))
 #define SockAddrStringValuePtr(v) rsock_sockaddr_string_value_ptr(&(v))
 #define SockAddrStringValueWithAddrinfo(v, rai_ret) rsock_sockaddr_string_value_with_addrinfo(&(v), &(rai_ret))

@@ -429,6 +429,7 @@ static void signal_enque(int sig);
 VALUE
 rb_f_kill(int argc, const VALUE *argv)
 {
+    rb_box_check("Process.kill");
 #ifndef HAVE_KILLPG
 #define killpg(pg, sig) kill(-(pg), (sig))
 #endif
