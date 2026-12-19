@@ -10,6 +10,7 @@
 **********************************************************************/
 
 #include "eval_intern.h"
+#include "internal/box.h"
 #include "internal.h"
 #include "internal/class.h"
 #include "internal/error.h"
@@ -2916,6 +2917,10 @@ method_box(VALUE obj)
     TypedData_Get_Struct(obj, struct METHOD, &method_data_type, data);
     box = data->me->def->box;
     if (!box) return Qnil;
+    if (ruby_box_restricted_exist) {
+        const rb_box_t *restricting = rb_box_restricting();
+        if (restricting && !rb_box_reachable_p(restricting, box)) rb_box_deny("Method#box of another box");
+    }
     if (box->box_object) return box->box_object;
     rb_bug("Unexpected box on the method definition: %p", (void*) box);
     UNREACHABLE_RETURN(Qnil);

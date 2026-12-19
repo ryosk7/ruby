@@ -22,6 +22,7 @@
  */
 
 #include "eval_intern.h"
+#include "internal/box.h"
 #include "internal.h"
 #include "internal/bits.h"
 #include "internal/class.h"
@@ -55,7 +56,17 @@ typedef struct rb_event_hook_struct {
         rb_thread_t *th;
         unsigned int target_line;
     } filter;
+
+    /* The restricted box that added the hook, or NULL. Its hook sees only events in frames of that box or of
+     * boxes made inside it. */
+    const rb_box_t *box;
 } rb_event_hook_t;
+
+static inline bool
+hook_box_sees_p(const rb_execution_context_t *ec, const rb_box_t *box)
+{
+    return rb_box_reachable_p(box, rb_vm_current_box(ec));
+}
 
 typedef void (*rb_event_hook_raw_arg_func_t)(VALUE data, const rb_trace_arg_t *arg);
 
@@ -68,6 +79,7 @@ rb_hook_list_mark(rb_hook_list_t *hooks)
 
     while (hook) {
         rb_gc_mark(hook->data);
+        if (hook->box) rb_gc_mark(hook->box->box_object);
         hook = hook->next;
     }
 }
@@ -82,6 +94,7 @@ rb_hook_list_mark_and_move(rb_hook_list_t *hooks)
 
         while (hook) {
             rb_gc_mark_and_move(&hook->data);
+            if (hook->box) rb_gc_mark(hook->box->box_object);
             hook = hook->next;
         }
     }
@@ -277,6 +290,7 @@ alloc_event_hook(rb_event_hook_func_t func, rb_event_flag_t events, VALUE data, 
     /* no filters */
     hook->filter.th = NULL;
     hook->filter.target_line = 0;
+    hook->box = rb_box_restricting();
 
     return hook;
 }
@@ -533,7 +547,8 @@ exec_hooks_body(const rb_execution_context_t *ec, rb_hook_list_t *list, const rb
         if (!(hook->hook_flags & RUBY_EVENT_HOOK_FLAG_DELETED) &&
             (trace_arg->event & hook->events) &&
             (LIKELY(hook->filter.th == 0) || hook->filter.th == rb_ec_thread_ptr(ec)) &&
-            (LIKELY(hook->filter.target_line == 0) || (hook->filter.target_line == (unsigned int)rb_vm_get_sourceline(ec->cfp)))) {
+            (LIKELY(hook->filter.target_line == 0) || (hook->filter.target_line == (unsigned int)rb_vm_get_sourceline(ec->cfp))) &&
+            (LIKELY(hook->box == NULL) || hook_box_sees_p(ec, hook->box))) {
             if (!(hook->hook_flags & RUBY_EVENT_HOOK_FLAG_RAW_ARG)) {
                 (*hook->func)(trace_arg->event, hook->data, trace_arg->self, trace_arg->id, trace_arg->klass);
             }
@@ -965,6 +980,7 @@ typedef struct rb_tp_struct {
     VALUE proc;
     rb_ractor_t *ractor;
     VALUE self;
+    const rb_box_t *box; /* the restricted box that made the TracePoint, or NULL */
 } rb_tp_t;
 
 static void
@@ -973,6 +989,8 @@ tp_mark_and_move(void *ptr)
     rb_tp_t *tp = ptr;
     rb_gc_mark_and_move(&tp->proc);
     rb_gc_mark_and_move(&tp->local_target_set);
+    /* The box updates its own box_object when it moves; doing it here too is harmless. */
+    if (tp->box) rb_gc_mark_and_move((VALUE *)&tp->box->box_object);
     if (tp->target_th) rb_gc_mark_and_move(&tp->target_th->self);
 }
 
@@ -1357,6 +1375,9 @@ tp_call_trace(VALUE tpval, rb_trace_arg_t *trace_arg)
 {
     rb_tp_t *tp = tpptr(tpval);
 
+    if (tp->box && !hook_box_sees_p(GET_EC(), tp->box)) {
+        return;  // a restricted box's TracePoint sees only its own frames, wherever it is enabled
+    }
     if (tp->func) {
         (*tp->func)(tpval, tp->data);
     }
@@ -1700,6 +1721,7 @@ tracepoint_new(VALUE klass, rb_thread_t *target_th, rb_event_flag_t events, void
     tp->data = data;
     tp->events = events;
     tp->self = tpval;
+    tp->box = rb_box_restricting();
 
     return tpval;
 }

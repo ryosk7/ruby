@@ -6,6 +6,7 @@
 // Similarly, we wrap OS facilities we need in simple functions to help with
 // FFI and to avoid the need to use external crates.io Rust libraries.
 
+#include "internal/box.h"
 #include "internal.h"
 #include "internal/sanitizers.h"
 #include "internal/string.h"

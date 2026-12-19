@@ -27,6 +27,7 @@
 # include <sys/wait.h>
 #endif
 
+#include "internal/box.h"
 #include "internal.h"
 #include "internal/class.h"
 #include "internal/error.h"
@@ -240,6 +241,7 @@ rb_warning_s_aref(VALUE mod, VALUE category)
 static VALUE
 rb_warning_s_aset(VALUE mod, VALUE category, VALUE flag)
 {
+    rb_box_check("Warning.[]=");
     unsigned int mask = rb_warning_category_mask(category);
     unsigned int disabled = warning_disabled_categories;
     if (!RTEST(flag))

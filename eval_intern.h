@@ -344,6 +344,7 @@ void rb_vm_frame_flag_set_box_require(const rb_execution_context_t *ec);
 const rb_box_t *rb_vm_current_box(const rb_execution_context_t *ec);
 const rb_box_t *rb_vm_caller_box(const rb_execution_context_t *ec);
 const rb_box_t *rb_vm_loading_box(const rb_execution_context_t *ec);
+const rb_box_t *rb_vm_restricting_box(const rb_execution_context_t *ec);
 void rb_vm_set_progname(VALUE filename);
 VALUE rb_vm_cbase(void);
 

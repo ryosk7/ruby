@@ -35,6 +35,7 @@
 
 #include "debug_counter.h"
 #include "eval_intern.h"
+#include "internal/box.h"
 #include "internal.h"
 #include "internal/error.h"
 #include "internal/eval.h"
@@ -1437,6 +1438,7 @@ reserved_signal_p(int signo)
 static VALUE
 sig_trap(int argc, VALUE *argv, VALUE _)
 {
+    rb_box_check("trap");
     int sig;
     sighandler_t func;
     VALUE cmd;

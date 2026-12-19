@@ -19,6 +19,7 @@
 #include "ruby/util.h"
 #include "vm_core.h"
 #include "darray.h"
+#include "yjit.h"
 #include "zjit.h"
 
 #include "builtin.h"
@@ -69,6 +70,60 @@ static unsigned long box_ext_seq;
 bool ruby_box_enabled = false; // extern
 bool ruby_box_init_done = false; // extern
 bool ruby_box_crashed = false; // extern, changed only in vm.c
+bool ruby_box_restricted_exist = false; // extern, set once the first restricted box is made
+
+const rb_box_t *
+rb_box_restricting(void)
+{
+    if (!ruby_box_restricted_exist) return NULL;
+    return rb_vm_restricting_box(rb_current_execution_context(false));
+}
+
+/* Whether code with the authority of from may reach target: target is from or a box made inside it. */
+bool
+rb_box_reachable_p(const rb_box_t *from, const rb_box_t *target)
+{
+    const rb_box_t *box;
+    for (box = target; box; box = box->parent) {
+        if (box == from) return true;
+    }
+    return false;
+}
+
+void
+rb_box_deny(const char *what)
+{
+    rb_raise(rb_eSecurityError, "%s is not allowed in a restricted Ruby::Box", what);
+}
+
+/* The JIT is never used in a process that has a restricted box (rax-next.md 5.3). */
+void
+rb_box_check_jit(void)
+{
+    if (ruby_box_restricted_exist) {
+        rb_raise(rb_eSecurityError, "the JIT cannot be enabled in a process with a restricted Ruby::Box");
+    }
+}
+
+VALUE
+rb_box_main_thread(const rb_box_t *box)
+{
+    return box->eval_thread;
+}
+
+VALUE
+rb_box_ractor_locals(const rb_box_t *box)
+{
+    if (NIL_P(box->ractor_locals)) ((rb_box_t *)box)->ractor_locals = rb_hash_new();
+    return box->ractor_locals;
+}
+
+static void
+box_check_reachable(const rb_box_t *target, const char *what)
+{
+    const rb_box_t *box = rb_box_restricting();
+    if (box && !rb_box_reachable_p(box, target)) rb_box_deny(what);
+}
 
 VALUE rb_resolve_feature_path(VALUE klass, VALUE fname);
 static VALUE rb_box_inspect(VALUE obj);
@@ -188,6 +243,12 @@ box_entry_initialize(rb_box_t *box)
 
     box->is_user = true;
     box->is_optional = true;
+
+    box->is_restricted = false;
+    box->policy.project = Qnil;
+    box->parent = NULL;
+    box->eval_thread = Qnil;
+    box->ractor_locals = Qnil;
 }
 
 void
@@ -212,6 +273,9 @@ rb_box_gc_update_references(void *ptr)
     rb_gc_update_moved(&box->loaded_features_realpath_map);
     rb_gc_update_moved(&box->ruby_dln_libmap);
     rb_gc_update_moved(&box->gvar_tbl);
+    rb_gc_update_moved(&box->policy.project);
+    rb_gc_update_moved(&box->eval_thread);
+    rb_gc_update_moved(&box->ractor_locals);
 }
 
 void
@@ -235,6 +299,10 @@ rb_box_entry_mark(void *ptr)
     }
     rb_gc_mark(box->ruby_dln_libmap);
     rb_gc_mark(box->gvar_tbl);
+    rb_gc_mark_movable(box->policy.project);
+    rb_gc_mark_movable(box->eval_thread);
+    rb_gc_mark_movable(box->ractor_locals);
+    if (box->parent && box->parent->box_object) rb_gc_mark(box->parent->box_object);
     if (box->classext_cow_classes) {
         rb_mark_set(box->classext_cow_classes);
     }
@@ -390,15 +458,54 @@ rb_get_box_object(rb_box_t *box)
     return box->box_object;
 }
 
+/* Removes the handles to other boxes from the view of a restricted box. Runs inside that box. */
+static VALUE
+box_hide_handles(VALUE _a, VALUE _b)
+{
+    rb_const_remove(rb_cBox, rb_intern("ROOT"));
+    rb_const_remove(rb_cBox, rb_intern("MAIN"));
+    return Qnil;
+}
+
+static void
+box_set_policy(rb_box_t *box, VALUE opts)
+{
+    static ID keys[3];
+    VALUE values[3], project;
+
+    if (!keys[0]) {
+        keys[0] = rb_intern("project");
+        keys[1] = rb_intern("cpu_seconds");
+        keys[2] = rb_intern("memory_bytes");
+    }
+    rb_get_kwargs(opts, keys, 3, 0, values);
+
+    project = rb_funcall(rb_cFile, rb_intern("realpath"), 1, values[0]);
+    if (!RTEST(rb_funcall(rb_cFile, rb_intern("directory?"), 1, project))) {
+        rb_raise(rb_eArgError, "project must be a directory: %"PRIsVALUE, values[0]);
+    }
+    box->policy.project = rb_str_new_frozen(project);
+    box->policy.cpu_seconds = NUM2DBL(values[1]);
+    box->policy.memory_bytes = NUM2SIZET(values[2]);
+    if (box->policy.cpu_seconds <= 0 || box->policy.memory_bytes == 0) {
+        rb_raise(rb_eArgError, "the budgets of a restricted box must be positive");
+    }
+}
+
 /*
  *  call-seq:
  *    Ruby::Box.new -> new_box
+ *    Ruby::Box.new(project:, cpu_seconds:, memory_bytes:) -> restricted_box
  *
- *  Returns a new Ruby::Box object.
+ *  Returns a new Ruby::Box object. With the keywords, the box is restricted: its code cannot reach other boxes,
+ *  the process or files outside +project+, and runs within the budgets. A box made while a restricted box has
+ *  authority is restricted with the same policy, and takes no keywords.
  */
 static VALUE
-box_initialize(VALUE box_value)
+box_initialize(int argc, VALUE *argv, VALUE box_value)
 {
+    VALUE opts = Qnil;
+    const rb_box_t *restricting = rb_box_restricting();
     rb_box_t *box;
     rb_classext_t *object_classext;
     VALUE entry;
@@ -407,6 +514,13 @@ box_initialize(VALUE box_value)
 
     if (!rb_box_available()) {
         rb_raise(rb_eRuntimeError, "Ruby Box is disabled. Set RUBY_BOX=1 environment variable to use Ruby::Box.");
+    }
+    rb_scan_args(argc, argv, "0:", &opts);
+    if (restricting && !NIL_P(opts)) {
+        rb_box_deny("Ruby::Box.new with a policy");
+    }
+    if (!NIL_P(opts) && (rb_yjit_enabled_p || rb_zjit_enabled_p)) {
+        rb_raise(rb_eSecurityError, "a restricted Ruby::Box cannot be made while the JIT is enabled");
     }
 
     if (!NIL_P(rb_attr_get(box_value, id_box_entry))) {
@@ -443,6 +557,20 @@ box_initialize(VALUE box_value)
     // Invalidate ZJIT code that assumes only the root box is active
     rb_zjit_invalidate_root_box();
 
+    if (restricting || !NIL_P(opts)) {
+        if (restricting) {
+            box->policy = restricting->policy;
+            box->parent = restricting;
+        }
+        else {
+            box_set_policy(box, opts);
+        }
+        ruby_box_restricted_exist = true;
+        box->is_restricted = true;
+        rb_vm_call_cfunc_in_box(Qnil, box_hide_handles, Qnil, Qnil,
+                                rb_str_new_cstr("<restricted box>"), (const rb_box_t *)box);
+    }
+
     return box_value;
 }
 
@@ -475,6 +603,7 @@ rb_box_s_current(VALUE recv)
 
     box = rb_vm_current_box(GET_EC());
     VM_ASSERT(box && box->box_object);
+    box_check_reachable(box, "Ruby::Box.current of another box");
     return box->box_object;
 }
 
@@ -487,6 +616,7 @@ rb_box_s_current(VALUE recv)
 static VALUE
 rb_box_load_path(VALUE box)
 {
+    box_check_reachable(rb_get_box_t(box), "Ruby::Box#load_path of another box");
     VM_ASSERT(BOX_OBJ_P(box));
     return rb_get_box_t(box)->load_path;
 }
@@ -897,9 +1027,80 @@ rb_box_local_extension(VALUE box_value, VALUE path, VALUE *cleanup)
     return new_path;
 }
 
+struct box_call {
+    VALUE (*func)(VALUE);
+    VALUE arg;
+};
+
+static VALUE
+box_thread_body(void *ptr)
+{
+    struct box_call *call = ptr;
+    return call->func(call->arg);
+}
+
+static VALUE
+box_thread_value(VALUE thread)
+{
+    return rb_funcall(thread, rb_intern("value"), 0);
+}
+
+static VALUE
+box_thread_cleanup(VALUE thread)
+{
+    if (RTEST(rb_funcall(thread, rb_intern("alive?"), 0))) {
+        rb_funcall(thread, rb_intern("kill"), 0);
+    }
+    return Qnil;
+}
+
+/*
+ * Code of a restricted box runs on a thread the box owns, never on the caller's: thread and fiber locals, and
+ * the caller's frames, stay out of its reach. Returns false when the current thread is already the box's.
+ */
+static bool
+box_needs_thread(const rb_box_t *box)
+{
+    return BOX_RESTRICTED_P(box) && GET_THREAD()->box_owner != box;
+}
+
+static VALUE
+box_run_on_thread(rb_box_t *box, VALUE (*func)(VALUE), VALUE arg)
+{
+    struct box_call call = { func, arg };
+    VALUE previous = box->eval_thread, thread, result;
+
+    thread = rb_box_thread_create(box_thread_body, &call, box);
+    box->eval_thread = thread;
+    rb_funcall(thread, rb_intern("report_on_exception="), 1, Qfalse);
+    result = rb_ensure(box_thread_value, thread, box_thread_cleanup, thread);
+    box->eval_thread = previous;
+    RB_GC_GUARD(arg);
+    return result;
+}
+
+static VALUE
+box_call_again(VALUE args)
+{
+    /* args: [box, method name, argument...]; runs on the box's thread, where the call is direct */
+    return rb_funcallv(RARRAY_AREF(args, 0), SYM2ID(RARRAY_AREF(args, 1)),
+                       (int)RARRAY_LEN(args) - 2, RARRAY_CONST_PTR(args) + 2);
+}
+
+static VALUE
+box_on_thread(VALUE box_value, const char *name, int argc, const VALUE *argv)
+{
+    VALUE args = rb_ary_new_from_args(2, box_value, ID2SYM(rb_intern(name)));
+    rb_ary_cat(args, argv, argc);
+    return box_run_on_thread(rb_get_box_t(box_value), box_call_again, args);
+}
+
 static VALUE
 rb_box_load(int argc, VALUE *argv, VALUE box)
 {
+    box_check_reachable(rb_get_box_t(box), "Ruby::Box#load of another box");
+    if (box_needs_thread(rb_get_box_t(box))) return box_on_thread(box, "load", argc, argv);
+
     VALUE fname, wrap;
     rb_scan_args(argc, argv, "11", &fname, &wrap);
 
@@ -911,6 +1112,8 @@ rb_box_load(int argc, VALUE *argv, VALUE box)
 static VALUE
 rb_box_require(VALUE box, VALUE fname)
 {
+    box_check_reachable(rb_get_box_t(box), "Ruby::Box#require of another box");
+    if (box_needs_thread(rb_get_box_t(box))) return box_on_thread(box, "require", 1, &fname);
     rb_vm_frame_flag_set_box_require(GET_EC());
 
     return rb_require_string(fname);
@@ -919,6 +1122,8 @@ rb_box_require(VALUE box, VALUE fname)
 static VALUE
 rb_box_require_relative(VALUE box, VALUE fname)
 {
+    box_check_reachable(rb_get_box_t(box), "Ruby::Box#require_relative of another box");
+    if (box_needs_thread(rb_get_box_t(box))) return box_on_thread(box, "require_relative", 1, &fname);
     rb_vm_frame_flag_set_box_require(GET_EC());
 
     return rb_require_relative_entrypoint(fname);
@@ -975,20 +1180,43 @@ initialize_master_box(void)
     }
 }
 
+struct box_eval {
+    const rb_iseq_t *iseq;
+    const rb_box_t *box;
+};
+
+static VALUE
+box_eval_body(VALUE ptr)
+{
+    struct box_eval *e = (struct box_eval *)ptr;
+    return rb_iseq_eval(e->iseq, e->box);
+}
+
 static VALUE
 rb_box_eval(VALUE box_value, VALUE str)
 {
-    const rb_iseq_t *iseq;
-    const rb_box_t *box;
+    struct box_eval e;
+    VALUE result, iseq_value;
+
+    e.box = (const rb_box_t *)rb_get_box_t(box_value);
+    box_check_reachable(e.box, "Ruby::Box#eval of another box");
 
     StringValue(str);
 
-    iseq = rb_iseq_compile_iseq(str, rb_str_new_cstr("eval"));
-    VM_ASSERT(iseq);
+    e.iseq = rb_iseq_compile_iseq(str, rb_str_new_cstr("eval"));
+    VM_ASSERT(e.iseq);
 
-    box = (const rb_box_t *)rb_get_box_t(box_value);
+    iseq_value = (VALUE)e.iseq;
 
-    return rb_iseq_eval(iseq, box);
+    if (box_needs_thread(e.box)) {
+        result = box_run_on_thread((rb_box_t *)e.box, box_eval_body, (VALUE)&e);
+    }
+    else {
+        result = box_eval_body((VALUE)&e);
+    }
+    RB_GC_GUARD(str);
+    RB_GC_GUARD(iseq_value);
+    return result;
 }
 
 static int box_experimental_warned = 0;
@@ -1117,6 +1345,7 @@ Init_enable_box(void)
 static VALUE
 rb_box_s_master(VALUE recv)
 {
+    rb_box_check("Ruby::Box.master");
     return master_box->box_object;
 }
 
@@ -1124,6 +1353,7 @@ rb_box_s_master(VALUE recv)
 static VALUE
 rb_box_s_root(VALUE recv)
 {
+    rb_box_check("Ruby::Box.root");
     return root_box->box_object;
 }
 
@@ -1131,6 +1361,7 @@ rb_box_s_root(VALUE recv)
 static VALUE
 rb_box_s_main(VALUE recv)
 {
+    rb_box_check("Ruby::Box.main");
     return main_box->box_object;
 }
 
@@ -1668,7 +1899,7 @@ Init_Box(void)
     VALUE mRuby = rb_define_module("Ruby");
 
     rb_cBox = rb_define_class_under(mRuby, "Box", rb_cModule);
-    rb_define_method(rb_cBox, "initialize", box_initialize, 0);
+    rb_define_method(rb_cBox, "initialize", box_initialize, -1);
 
     /* :nodoc: */
     rb_cBoxEntry = rb_define_class_under(rb_cBox, "Entry", rb_cObject);

@@ -69,6 +69,10 @@ module RubyVM::YJIT
   #     * `true`: Enable the log. Print log at exit.
   #     * `:quiet`: Enable the log. Do not print log at exit.
   def self.enable(stats: false, log: false, mem_size: nil, call_threshold: nil)
+    Primitive.cstmt! %{
+      rb_box_check_jit();
+      return Qnil;
+    }
     return false if enabled?
 
     if Primitive.cexpr! 'RBOOL(rb_zjit_enabled_p)'

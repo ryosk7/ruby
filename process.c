@@ -97,6 +97,7 @@ int initgroups(const char *, rb_gid_t);
 
 #include "dln.h"
 #include "hrtime.h"
+#include "internal/box.h"
 #include "internal.h"
 #include "internal/bits.h"
 #include "internal/dir.h"
@@ -4316,6 +4317,7 @@ NORETURN(static VALUE rb_f_exit_bang(int argc, VALUE *argv, VALUE obj));
 static VALUE
 rb_f_exit_bang(int argc, VALUE *argv, VALUE obj)
 {
+    rb_box_check("exit!");
     int istatus;
 
     if (rb_check_arity(argc, 0, 1) == 1) {

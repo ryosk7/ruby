@@ -11,6 +11,7 @@
 #include "ractor_core.h"
 #include "internal/array.h"
 #include "internal/class.h"
+#include "internal/box.h"
 #include "internal/complex.h"
 #include "internal/cont.h"
 #include "internal/error.h"
@@ -287,6 +288,8 @@ ractor_mark_unshareable_parts(const struct rb_gc_mark_ctx *ctx, rb_ractor_t *r)
     rb_gc_mark_ctx(ctx, r->r_stderr);
     rb_gc_mark_ctx(ctx, r->verbose);
     rb_gc_mark_ctx(ctx, r->debug);
+    /* The restricted box the Ractor was made in, whose authority its code has. */
+    if (r->box_owner) rb_gc_mark_ctx(ctx, r->box_owner->box_object);
 
     // mark the received messages (the structures the owner mutates guard themselves)
     ractor_sync_mark(ctx, r);
@@ -959,6 +962,7 @@ ractor_create(rb_execution_context_t *ec, VALUE self, VALUE loc, VALUE name, VAL
     VALUE rv = ractor_alloc(self);
     rb_ractor_t *r = RACTOR_PTR(rv);
     ractor_init(r, name, loc);
+    r->box_owner = rb_box_restricting();
 
     RB_VM_LOCKING() {
         r->pub.id = ractor_next_id();
@@ -4034,10 +4038,24 @@ rb_ractor_finish_marking(bool full_mark)
     }
 }
 
+/*
+ * Code of a restricted box running in a ractor the box did not make (the main ractor, for Ruby::Box#eval) gets
+ * its own ractor-local storage, as it gets its own global variables. Returns that table, or Qnil.
+ */
+static VALUE
+ractor_box_locals(rb_ractor_t *cr)
+{
+    const rb_box_t *box = ruby_box_restricted_exist ? rb_box_restricting() : NULL;
+    if (!box || rb_box_reachable_p(box, cr->box_owner)) return Qnil;
+    return rb_box_ractor_locals(box);
+}
+
 static VALUE
 ractor_local_value(rb_execution_context_t *ec, VALUE self, VALUE sym)
 {
     rb_ractor_t *cr = rb_ec_ractor_ptr(ec);
+    VALUE box_locals = ractor_box_locals(cr);
+    if (!NIL_P(box_locals)) return rb_hash_lookup(box_locals, rb_to_symbol(sym));
     ID id = rb_check_id(&sym);
     struct rb_id_table *tbl = cr->idkey_local_storage;
     VALUE val;
@@ -4054,6 +4072,8 @@ static VALUE
 ractor_local_value_set(rb_execution_context_t *ec, VALUE self, VALUE sym, VALUE val)
 {
     rb_ractor_t *cr = rb_ec_ractor_ptr(ec);
+    VALUE box_locals = ractor_box_locals(cr);
+    if (!NIL_P(box_locals)) return rb_hash_aset(box_locals, rb_to_symbol(sym), val), val;
     ID id = SYM2ID(rb_to_symbol(sym));
     struct rb_id_table *tbl = cr->idkey_local_storage;
 
@@ -4091,6 +4111,14 @@ static VALUE
 ractor_local_value_store_if_absent(rb_execution_context_t *ec, VALUE self, VALUE sym)
 {
     rb_ractor_t *cr = rb_ec_ractor_ptr(ec);
+    VALUE box_locals = ractor_box_locals(cr);
+    if (!NIL_P(box_locals)) {
+        VALUE key = rb_to_symbol(sym), val;
+        if (RTEST(rb_hash_has_key(box_locals, key))) return rb_hash_aref(box_locals, key);
+        val = rb_yield(Qnil);
+        rb_hash_aset(box_locals, key, val);
+        return val;
+    }
     struct ractor_local_storage_store_data data = {
         .ec = ec,
         .sym = sym,

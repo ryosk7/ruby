@@ -1551,6 +1551,7 @@ struct rb_native_thread;
 typedef struct rb_thread_struct {
     struct ccan_list_node lt_node; // managed by a ractor (r->threads.set)
     VALUE self;
+    const struct rb_box_struct *box_owner; // the restricted box that created the thread, or NULL
     rb_ractor_t *ractor;
     rb_vm_t *vm;
     struct rb_native_thread *nt;

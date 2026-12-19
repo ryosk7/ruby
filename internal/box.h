@@ -45,6 +45,20 @@ struct rb_box_struct {
     bool is_root;
     bool is_user;
     bool is_optional;
+
+    /*
+     * A restricted box (Ruby::Box.new(project:, ...)). The policy is set once at creation and never changes; a box
+     * created while a restricted box has authority inherits it, and its parent is that box.
+     */
+    bool is_restricted;
+    struct rb_box_policy {
+        VALUE project;          /* String: the real path of the project directory */
+        double cpu_seconds;
+        size_t memory_bytes;
+    } policy;
+    const struct rb_box_struct *parent;
+    VALUE eval_thread;          /* the thread running the box's current eval, or Qnil */
+    VALUE ractor_locals;        /* Hash: the box's ractor-local storage in ractors it did not make, or Qnil */
 };
 typedef struct rb_box_struct rb_box_t;
 
@@ -64,6 +78,7 @@ typedef struct rb_box_gem_flags rb_box_gem_flags_t;
 #define BOX_USER_P(box) (box && box->is_user)
 #define BOX_OPTIONAL_P(box) (box && box->is_optional)
 #define BOX_MAIN_P(box) (box && box->is_user && !box->is_optional)
+#define BOX_RESTRICTED_P(box) (box && box->is_restricted)
 
 #define BOX_METHOD_DEFINITION(mdef) (mdef ? mdef->ns : NULL)
 #define BOX_METHOD_ENTRY(me) (me ? BOX_METHOD_DEFINITION(me->def) : NULL)
@@ -97,6 +112,27 @@ VALUE rb_box_local_extension(VALUE box, VALUE path, VALUE *cleanup);
 void rb_box_cleanup_local_extension(VALUE cleanup);
 void rb_box_defer_unload_local_extension(void *handle);
 void rb_box_unload_local_extensions(void);
+
+/*
+ * Authority. The restricting box is the innermost restricted box with a frame on the current stack (stack
+ * inspection): builtin methods, C functions and main-box code called from a restricted box all act with its
+ * authority. NULL when no restricted box is on the stack, which is the only case while none was ever created.
+ */
+RUBY_EXTERN bool ruby_box_restricted_exist;
+const rb_box_t *rb_box_restricting(void);
+bool rb_box_reachable_p(const rb_box_t *from, const rb_box_t *target);
+NORETURN(void rb_box_deny(const char *what));
+static inline void
+rb_box_check(const char *what)
+{
+    if (ruby_box_restricted_exist && rb_box_restricting()) rb_box_deny(what);
+}
+void rb_box_check_jit(void);
+
+VALUE rb_box_main_thread(const rb_box_t *box);
+VALUE rb_box_ractor_locals(const rb_box_t *box);
+VALUE rb_box_thread_create(VALUE (*fn)(void *), void *arg, const rb_box_t *box);
+
 
 void rb_initialize_mandatory_boxes(void);
 void rb_box_init_done(void);

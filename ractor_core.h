@@ -103,6 +103,7 @@ struct rb_ractor_registered_addr {
 struct rb_ractor_struct {
     struct rb_ractor_pub pub;
     struct rb_ractor_sync sync;
+    const struct rb_box_struct *box_owner; // the restricted box that made the ractor, or NULL
 
     /* rb_gc_register_mark_object pins, per Ractor: the owner marks them (live via
      * rb_ractor_mark_local_roots, unmerged zombie via the zombie scan) and a merge moves

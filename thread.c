@@ -75,6 +75,7 @@
 #include "eval_intern.h"
 #include "hrtime.h"
 #include "internal.h"
+#include "internal/box.h"
 #include "internal/class.h"
 #include "internal/cont.h"
 #include "internal/jit.h"
@@ -904,6 +905,9 @@ struct thread_create_params {
 
     // for func
     VALUE (*fn)(void *);
+
+    // the restricted box that owns a thread made for Ruby::Box#eval
+    const rb_box_t *box_owner;
 };
 
 static void thread_specific_storage_alloc(rb_thread_t *th);
@@ -922,11 +926,17 @@ thread_create_core(VALUE thval, struct thread_create_params *params)
                  "can't start a new thread (frozen ThreadGroup)");
     }
 
-    /* A new Ractor must not inherit the creating thread's fiber storage: its
-     * entries may be objects owned by the creating Ractor. Only threads created
-     * within the same Ractor inherit it. */
-    if (params->type != thread_invoke_type_ractor_proc) {
-        rb_fiber_inherit_storage(ec, th->ec->fiber_ptr);
+    if (params->box_owner) {
+        th->box_owner = params->box_owner;  // a box's own thread inherits nothing from its creator
+    }
+    else {
+        th->box_owner = rb_box_restricting();
+        /* A new Ractor must not inherit the creating thread's fiber storage: its
+         * entries may be objects owned by the creating Ractor. Only threads created
+         * within the same Ractor inherit it. */
+        if (params->type != thread_invoke_type_ractor_proc) {
+            rb_fiber_inherit_storage(ec, th->ec->fiber_ptr);
+        }
     }
 
     switch (params->type) {
@@ -1183,6 +1193,35 @@ create_ractor_alloc_thread(rb_ractor_t *r, rb_ractor_t *cr, rb_execution_context
     return thval;
 }
 
+/* Creates the thread that runs a restricted box's code; the box owns it. */
+VALUE
+rb_box_thread_create(VALUE (*fn)(void *), void *arg, const rb_box_t *box)
+{
+    struct thread_create_params params = {
+        .type = thread_invoke_type_func,
+        .fn = fn,
+        .args = (VALUE)arg,
+        .box_owner = box,
+    };
+    return thread_create_core(rb_thread_alloc(rb_cThread), &params);
+}
+
+/* A restricted box reaches only the threads it or the boxes it made own. */
+static bool
+thread_box_reachable_p(const rb_thread_t *th)
+{
+    const rb_box_t *box;
+    if (!ruby_box_restricted_exist) return true;
+    box = rb_box_restricting();
+    return !box || rb_box_reachable_p(box, th->box_owner);
+}
+
+static void
+thread_box_check(VALUE thread, const char *what)
+{
+    if (!thread_box_reachable_p(rb_thread_ptr(thread))) rb_box_deny(what);
+}
+
 VALUE
 rb_thread_create_ractor(rb_ractor_t *r, VALUE args, VALUE proc)
 {
@@ -1414,6 +1453,7 @@ thread_join(rb_thread_t *target_th, VALUE timeout, rb_hrtime_t *limit)
 static VALUE
 thread_join_m(int argc, VALUE *argv, VALUE self)
 {
+    thread_box_check(self, "Thread#join");
     VALUE timeout = Qnil;
     rb_hrtime_t rel = 0, *limit = 0;
 
@@ -1457,6 +1497,7 @@ thread_join_m(int argc, VALUE *argv, VALUE self)
 static VALUE
 thread_value(VALUE self)
 {
+    thread_box_check(self, "Thread#value");
     rb_thread_t *th = rb_thread_ptr(self);
     thread_join(th, Qnil, 0);
     if (UNDEF_P(th->value)) {
@@ -2742,6 +2783,7 @@ rb_thread_s_handle_interrupt(VALUE self, VALUE mask_arg)
 static VALUE
 rb_thread_pending_interrupt_p(int argc, VALUE *argv, VALUE target_thread)
 {
+    thread_box_check(target_thread, "Thread#pending_interrupt?");
     rb_thread_t *target_th = rb_thread_ptr(target_thread);
 
     if (!target_th->pending_interrupt_queue) {
@@ -3222,6 +3264,7 @@ rb_thread_fd_close(int fd)
 static VALUE
 thread_raise_m(int argc, VALUE *argv, VALUE self)
 {
+    thread_box_check(self, "Thread#raise");
     rb_thread_t *target_th = rb_thread_ptr(self);
     const rb_thread_t *current_th = GET_THREAD();
 
@@ -3260,6 +3303,7 @@ thread_raise_m(int argc, VALUE *argv, VALUE self)
 VALUE
 rb_thread_kill(VALUE thread)
 {
+    thread_box_check(thread, "Thread#kill");
     rb_thread_t *target_th = rb_thread_ptr(thread);
 
     if (target_th->to_kill || target_th->status == THREAD_KILLED) {
@@ -3355,6 +3399,7 @@ rb_thread_exit(VALUE _)
 VALUE
 rb_thread_wakeup(VALUE thread)
 {
+    thread_box_check(thread, "Thread#wakeup");
     if (!RTEST(rb_thread_wakeup_alive(thread))) {
         rb_raise(rb_eThreadError, "killed thread");
     }
@@ -3472,7 +3517,17 @@ rb_thread_list(void)
 static VALUE
 thread_list(VALUE _)
 {
-    return rb_thread_list();
+    VALUE list = rb_thread_list();
+    if (ruby_box_restricted_exist && rb_box_restricting()) {
+        VALUE visible = rb_ary_new();
+        long i;
+        for (i = 0; i < RARRAY_LEN(list); i++) {
+            VALUE th = RARRAY_AREF(list, i);
+            if (thread_box_reachable_p(rb_thread_ptr(th))) rb_ary_push(visible, th);
+        }
+        return visible;
+    }
+    return list;
 }
 
 VALUE
@@ -3512,6 +3567,8 @@ rb_thread_main(void)
 static VALUE
 rb_thread_s_main(VALUE klass)
 {
+    const rb_box_t *box = ruby_box_restricted_exist ? rb_box_restricting() : NULL;
+    if (box) return rb_box_main_thread(box);  // in a restricted box, the thread running its eval
     return rb_thread_main();
 }
 
@@ -3576,6 +3633,7 @@ rb_thread_s_abort_exc(VALUE _)
 static VALUE
 rb_thread_s_abort_exc_set(VALUE self, VALUE val)
 {
+    rb_box_check("Thread.abort_on_exception=");
     GET_THREAD()->vm->thread_abort_on_exception = RTEST(val);
     return val;
 }
@@ -3619,6 +3677,7 @@ rb_thread_abort_exc(VALUE thread)
 static VALUE
 rb_thread_abort_exc_set(VALUE thread, VALUE val)
 {
+    thread_box_check(thread, "Thread#abort_on_exception=");
     rb_thread_ptr(thread)->abort_on_exception = RTEST(val);
     return val;
 }
@@ -3706,6 +3765,7 @@ rb_thread_s_report_exc(VALUE _)
 static VALUE
 rb_thread_s_report_exc_set(VALUE self, VALUE val)
 {
+    rb_box_check("Thread.report_on_exception=");
     GET_THREAD()->vm->thread_report_on_exception = RTEST(val);
     return val;
 }
@@ -3752,6 +3812,7 @@ rb_thread_s_ignore_deadlock(VALUE _)
 static VALUE
 rb_thread_s_ignore_deadlock_set(VALUE self, VALUE val)
 {
+    rb_box_check("Thread.ignore_deadlock=");
     GET_THREAD()->vm->thread_ignore_deadlock = RTEST(val);
     return val;
 }
@@ -3796,6 +3857,7 @@ rb_thread_report_exc(VALUE thread)
 static VALUE
 rb_thread_report_exc_set(VALUE thread, VALUE val)
 {
+    thread_box_check(thread, "Thread#report_on_exception=");
     rb_thread_ptr(thread)->report_on_exception = RTEST(val);
     return val;
 }
@@ -3960,6 +4022,7 @@ rb_thread_getname(VALUE thread)
 static VALUE
 rb_thread_setname(VALUE thread, VALUE name)
 {
+    thread_box_check(thread, "Thread#name=");
     rb_thread_t *target_th = rb_thread_ptr(thread);
 
     if (!NIL_P(name)) {
@@ -4134,6 +4197,7 @@ rb_thread_local_aref(VALUE thread, ID id)
 static VALUE
 rb_thread_aref(VALUE thread, VALUE key)
 {
+    thread_box_check(thread, "Thread#[]");
     ID id = rb_check_id(&key);
     if (!id) return Qnil;
     return rb_thread_local_aref(thread, id);
@@ -4155,6 +4219,7 @@ rb_thread_aref(VALUE thread, VALUE key)
 static VALUE
 rb_thread_fetch(int argc, VALUE *argv, VALUE self)
 {
+    thread_box_check(self, "Thread#fetch");
     VALUE key, val;
     ID id;
     rb_thread_t *target_th = rb_thread_ptr(self);
@@ -4240,6 +4305,7 @@ rb_thread_local_aset(VALUE thread, ID id, VALUE val)
 static VALUE
 rb_thread_aset(VALUE self, VALUE id, VALUE val)
 {
+    thread_box_check(self, "Thread#[]=");
     return rb_thread_local_aset(self, rb_to_id(id), val);
 }
 
@@ -4274,6 +4340,7 @@ rb_thread_aset(VALUE self, VALUE id, VALUE val)
 static VALUE
 rb_thread_variable_get(VALUE thread, VALUE key)
 {
+    thread_box_check(thread, "Thread#thread_variable_get");
     VALUE locals;
     VALUE symbol = rb_to_symbol(key);
 
@@ -4297,6 +4364,7 @@ rb_thread_variable_get(VALUE thread, VALUE key)
 static VALUE
 rb_thread_variable_set(VALUE thread, VALUE key, VALUE val)
 {
+    thread_box_check(thread, "Thread#thread_variable_set");
     VALUE locals;
     VALUE symbol;
 
@@ -4336,6 +4404,7 @@ rb_thread_variable_set(VALUE thread, VALUE key, VALUE val)
 static VALUE
 rb_thread_key_p(VALUE self, VALUE key)
 {
+    thread_box_check(self, "Thread#key?");
     VALUE val;
     ID id = rb_check_id(&key);
     struct rb_id_table *local_storage = rb_thread_ptr(self)->ec->local_storage;
@@ -4377,6 +4446,7 @@ rb_thread_alone(void)
 static VALUE
 rb_thread_keys(VALUE self)
 {
+    thread_box_check(self, "Thread#keys");
     struct rb_id_table *local_storage = rb_thread_ptr(self)->ec->local_storage;
     VALUE ary = rb_ary_new();
 
@@ -4413,6 +4483,7 @@ keys_i(VALUE key, VALUE value, VALUE ary)
 static VALUE
 rb_thread_variables(VALUE thread)
 {
+    thread_box_check(thread, "Thread#thread_variables");
     VALUE locals;
     VALUE ary;
 
@@ -4445,6 +4516,7 @@ rb_thread_variables(VALUE thread)
 static VALUE
 rb_thread_variable_p(VALUE thread, VALUE key)
 {
+    thread_box_check(thread, "Thread#thread_variable?");
     VALUE locals;
     VALUE symbol = rb_to_symbol(key);
 
@@ -4507,6 +4579,7 @@ rb_thread_priority(VALUE thread)
 static VALUE
 rb_thread_priority_set(VALUE thread, VALUE prio)
 {
+    thread_box_check(thread, "Thread#priority=");
     rb_thread_t *target_th = rb_thread_ptr(thread);
     int priority;
 
@@ -5485,7 +5558,7 @@ thgroup_list(VALUE group)
     rb_ractor_t *r = GET_RACTOR();
 
     ccan_list_for_each(&r->threads.set, th, lt_node) {
-        if (th->thgroup == group) {
+        if (th->thgroup == group && thread_box_reachable_p(th)) {
             rb_ary_push(ary, th->self);
         }
     }
@@ -5512,6 +5585,7 @@ thgroup_list(VALUE group)
 static VALUE
 thgroup_enclose(VALUE group)
 {
+    rb_box_check("ThreadGroup#enclose");
     struct thgroup *data;
 
     TypedData_Get_Struct(group, struct thgroup, &thgroup_data_type, data);
@@ -5567,6 +5641,7 @@ thgroup_enclosed_p(VALUE group)
 static VALUE
 thgroup_add(VALUE group, VALUE thread)
 {
+    thread_box_check(thread, "ThreadGroup#add");
     rb_thread_t *target_th = rb_thread_ptr(thread);
     struct thgroup *data;
 
@@ -6000,6 +6075,7 @@ rb_exec_recursive_paired_outer(VALUE (*func) (VALUE, VALUE, int), VALUE obj, VAL
 static VALUE
 rb_thread_backtrace_m(int argc, VALUE *argv, VALUE thval)
 {
+    thread_box_check(thval, "Thread#backtrace");
     return rb_vm_thread_backtrace(argc, argv, thval);
 }
 
@@ -6017,6 +6093,7 @@ rb_thread_backtrace_m(int argc, VALUE *argv, VALUE thval)
 static VALUE
 rb_thread_backtrace_locations_m(int argc, VALUE *argv, VALUE thval)
 {
+    thread_box_check(thval, "Thread#backtrace_locations");
     return rb_vm_thread_backtrace_locations(argc, argv, thval);
 }
 

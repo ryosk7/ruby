@@ -3789,6 +3789,47 @@ rb_vm_current_box(const rb_execution_context_t *ec)
     return current_box_on_cfp(ec, ec->cfp);
 }
 
+/* The box of a Ruby-level frame, or NULL when the frame does not carry one. */
+static const rb_box_t *
+box_of_ruby_frame(const rb_control_frame_t *cfp)
+{
+    const VALUE *lep = VM_EP_LEP(cfp->ep);
+
+    if (VM_ENV_FRAME_TYPE_P(lep, VM_FRAME_MAGIC_METHOD) || VM_ENV_FRAME_TYPE_P(lep, VM_FRAME_MAGIC_CFUNC)) {
+        const rb_callable_method_entry_t *cme = check_method_entry(lep[VM_ENV_DATA_INDEX_ME_CREF], TRUE);
+        return (cme && cme->def) ? cme->def->box : NULL;
+    }
+    if (VM_ENV_FRAME_TYPE_P(lep, VM_FRAME_MAGIC_TOP) || VM_ENV_FRAME_TYPE_P(lep, VM_FRAME_MAGIC_CLASS)) {
+        return VM_ENV_BOX(lep);
+    }
+    return NULL;
+}
+
+/*
+ * The innermost restricted box with a Ruby-level frame on the stack of ec, or NULL. Every frame counts, so code of
+ * any box called from a restricted box (builtins written in Ruby, main-box methods, procs) acts with the restricted
+ * box's authority.
+ */
+const rb_box_t *
+rb_vm_restricting_box(const rb_execution_context_t *ec)
+{
+    const rb_control_frame_t *cfp, *end_cfp;
+
+    if (!ruby_box_restricted_exist || !ec || !ec->cfp)
+        return NULL;
+
+    end_cfp = RUBY_VM_END_CONTROL_FRAME(ec);
+    for (cfp = ec->cfp; RUBY_VM_VALID_CONTROL_FRAME_P(cfp, end_cfp); cfp = RUBY_VM_PREVIOUS_CONTROL_FRAME(cfp)) {
+        const rb_box_t *box;
+        if (!cfp->ep || !VM_FRAME_RUBYFRAME_P(cfp))
+            continue;
+        box = box_of_ruby_frame(cfp);
+        if (BOX_RESTRICTED_P(box))
+            return box;
+    }
+    return NULL;
+}
+
 static const rb_control_frame_t *
 find_loader_control_frame(const rb_execution_context_t *ec, const rb_control_frame_t *cfp, const rb_control_frame_t *end_cfp)
 {
@@ -4406,6 +4447,7 @@ rb_thread_mark_owned_roots(const struct rb_gc_mark_ctx *ctx, rb_thread_t *th)
     rb_gc_mark_ctx(ctx, th->pending_interrupt_mask_stack);
     rb_gc_mark_ctx(ctx, th->top_self);
     rb_gc_mark_ctx(ctx, th->top_wrapper);
+    if (th->box_owner && th->box_owner->box_object) rb_gc_mark_ctx(ctx, th->box_owner->box_object);
     rb_gc_mark_ctx(ctx, th->last_status);
     rb_gc_mark_ctx(ctx, th->locking_mutex);
     rb_gc_mark_ctx(ctx, th->name);
