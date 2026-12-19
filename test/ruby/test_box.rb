@@ -1976,6 +1976,7 @@ class TestBox < Test::Unit::TestCase
       box.eval("TOPLEVEL_BINDING.local_variable_set(:sealed_local, 1)")
       assert_not_include TOPLEVEL_BINDING.local_variables, :sealed_local
       assert_equal true, box.eval("TOPLEVEL_BINDING.receiver.equal?(self)")
+      assert_equal "<main>", box.eval("TOPLEVEL_BINDING.eval(%q{caller_locations(0, 1)[0].label})")
       other = Ruby::Box.new(project: Dir.pwd, cpu_seconds: 10, memory_bytes: 1 << 28)
       box.eval("@top_ivar = 1")
       assert_equal [], other.eval("instance_variables")

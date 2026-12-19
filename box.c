@@ -926,7 +926,7 @@ rb_get_box_object(rb_box_t *box)
 }
 
 /* Removes the handles to other boxes from the view of a restricted box. Runs inside that box. */
-static VALUE rb_box_eval(VALUE box_value, VALUE str);
+static VALUE box_eval_labeled(VALUE box_value, VALUE str, const char *label);
 
 static VALUE
 box_hide_handles(VALUE b, VALUE _b)
@@ -1055,7 +1055,7 @@ box_initialize(int argc, VALUE *argv, VALUE box_value)
         ruby_box_restricted_exist = true;
         box->is_restricted = true;
         /* The box's top-level binding: its own top self, at its top level, as Box#eval runs code. */
-        VALUE toplevel = rb_box_eval(box_value, rb_str_new_cstr("binding"));
+        VALUE toplevel = box_eval_labeled(box_value, rb_str_new_cstr("binding"), "<main>");
         rb_vm_call_cfunc_in_box(box->top_self, box_hide_handles, toplevel, Qnil,
                                 rb_str_new_cstr("<main>"), (const rb_box_t *)box);
     }
@@ -1801,7 +1801,7 @@ box_eval_body(VALUE ptr)
 }
 
 static VALUE
-rb_box_eval(VALUE box_value, VALUE str)
+box_eval_labeled(VALUE box_value, VALUE str, const char *label)
 {
     struct box_eval e;
     VALUE result, iseq_value;
@@ -1813,6 +1813,10 @@ rb_box_eval(VALUE box_value, VALUE str)
 
     e.iseq = rb_iseq_compile_iseq(str, rb_str_new_cstr("eval"));
     VM_ASSERT(e.iseq);
+    if (label) {
+        struct rb_iseq_constant_body *body = ISEQ_BODY(e.iseq);
+        RB_OBJ_WRITE((VALUE)e.iseq, &body->location.label, rb_fstring_cstr(label));
+    }
 
     iseq_value = (VALUE)e.iseq;
 
@@ -1825,6 +1829,12 @@ rb_box_eval(VALUE box_value, VALUE str)
     RB_GC_GUARD(str);
     RB_GC_GUARD(iseq_value);
     return result;
+}
+
+static VALUE
+rb_box_eval(VALUE box_value, VALUE str)
+{
+    return box_eval_labeled(box_value, str, NULL);
 }
 
 static int box_experimental_warned = 0;
