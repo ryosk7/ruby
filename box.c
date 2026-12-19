@@ -200,6 +200,142 @@ box_git_p(VALUE rel)
     return n >= 4 && memcmp(p, ".git", 4) == 0 && (n == 4 || p[4] == '/');
 }
 
+/* --- System gates: the write journal ------------------------------------------------------------------------ */
+
+/*
+ * Before the first write to a project path in a run, the journal keeps what the path held: entry N is a line of
+ * the journal's "index", "N<TAB>kind<TAB>mode<TAB>path", with kind file, link, dir, other or absent, and for a file
+ * or a link a blob named N with its content or target. Paths are escaped (%, tab, CR, LF as %XX). A write whose
+ * entry cannot be written is refused, so no write goes unjournaled.
+ */
+static int
+box_write_all(int fd, const char *p, size_t n)
+{
+    while (n > 0) {
+        ssize_t w = write(fd, p, n);
+        if (w < 0) {
+            if (errno == EINTR) continue;
+            return -1;
+        }
+        p += w;
+        n -= (size_t)w;
+    }
+    return 0;
+}
+
+static int
+box_journal_blob(int journal_fd, unsigned long seq, int src_fd, const char *data, size_t len)
+{
+    char name[32], buf[1 << 16];
+    int out, r = 0, e;
+    ssize_t n;
+
+    snprintf(name, sizeof(name), "%lu", seq);
+    out = openat(journal_fd, name, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (out < 0) return -1;
+    if (data) {
+        r = box_write_all(out, data, len);
+    }
+    else {
+        while ((n = read(src_fd, buf, sizeof(buf))) != 0) {
+            if (n < 0) {
+                if (errno == EINTR) continue;
+                r = -1;
+                break;
+            }
+            if ((r = box_write_all(out, buf, (size_t)n)) < 0) break;
+        }
+    }
+    e = errno;
+    if (close(out) < 0 && r == 0) r = -1, e = errno;
+    errno = e;
+    return r;
+}
+
+static bool
+box_journal(const rb_box_t *box, VALUE rel)
+{
+    rb_box_t *top = (rb_box_t *)box;
+    const char *kind = "absent";
+    struct stat st;
+    int parent = -1, fd, journal_fd, r = 0, e = 0;
+    VALUE leaf = rel, line;
+    const char *p, *slash;
+    unsigned long seq;
+    char target[PATH_MAX];
+    ssize_t tlen;
+    long i;
+
+    while (top->parent) top = (rb_box_t *)top->parent;
+    journal_fd = box->policy.journal_fd;
+    if (journal_fd < 0) return true;
+    if (NIL_P(top->journal_seen)) top->journal_seen = rb_hash_new();
+    if (RTEST(rb_hash_lookup2(top->journal_seen, rel, Qfalse))) return true;
+
+    seq = top->journal_seq++;
+    p = RSTRING_PTR(rel);
+    slash = strrchr(p, '/');
+    if (slash) {
+        VALUE dir = rb_str_new(p, slash - p);
+        leaf = rb_str_new_cstr(slash + 1);
+        parent = box_openat2(box->policy.project_fd, RSTRING_PTR(dir), O_PATH | O_DIRECTORY, 0);
+    }
+    else {
+        parent = box_openat2(box->policy.project_fd, ".", O_PATH | O_DIRECTORY, 0);
+    }
+    memset(&st, 0, sizeof(st));
+    if (parent < 0 || fstatat(parent, RSTRING_PTR(leaf), &st, AT_SYMLINK_NOFOLLOW) < 0) {
+        if (errno != ENOENT && errno != ENOTDIR) goto fail;
+    }
+    else if (S_ISREG(st.st_mode)) {
+        kind = "file";
+        fd = openat(parent, RSTRING_PTR(leaf), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+        if (fd < 0) goto fail;
+        r = box_journal_blob(journal_fd, seq, fd, NULL, 0);
+        e = errno;
+        close(fd);
+        errno = e;
+        if (r < 0) goto fail;
+    }
+    else if (S_ISLNK(st.st_mode)) {
+        kind = "link";
+        tlen = readlinkat(parent, RSTRING_PTR(leaf), target, sizeof(target));
+        if (tlen < 0 || box_journal_blob(journal_fd, seq, -1, target, (size_t)tlen) < 0) goto fail;
+    }
+    else if (S_ISDIR(st.st_mode)) {
+        kind = "dir";
+    }
+    else {
+        kind = "other";
+    }
+    if (parent >= 0) close(parent);
+    parent = -1;
+
+    line = rb_sprintf("%lu\t%s\t%o\t", seq, kind, (unsigned int)(st.st_mode & 07777));
+    p = RSTRING_PTR(rel);
+    for (i = 0; i < RSTRING_LEN(rel); i++) {
+        unsigned char c = (unsigned char)p[i];
+        if (c == '%' || c == '\t' || c == '\n' || c == '\r') rb_str_catf(line, "%%%02X", c);
+        else rb_str_cat(line, (const char *)&c, 1);
+    }
+    rb_str_cat_cstr(line, "\n");
+    fd = openat(journal_fd, "index", O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (fd < 0) goto fail;
+    r = box_write_all(fd, RSTRING_PTR(line), RSTRING_LEN(line));
+    e = errno;
+    close(fd);
+    errno = e;
+    if (r < 0) goto fail;
+    rb_hash_aset(top->journal_seen, rb_str_new_frozen(rel), Qtrue);
+    return true;
+
+  fail:
+    e = errno;
+    if (parent >= 0) close(parent);
+    errno = e ? e : EIO;
+    return false;
+}
+
 /* Resolves path to a root descriptor and a path below it. */
 static bool
 box_resolve(const rb_box_t *box, VALUE path, bool write, int *dirfd, VALUE *rel)
@@ -215,6 +351,7 @@ box_resolve(const rb_box_t *box, VALUE path, bool write, int *dirfd, VALUE *rel)
             return false;
         }
         *dirfd = box->policy.project_fd;
+        if (write && !box_journal(box, *rel)) return false;
         return true;
     }
     if (!write) {
@@ -528,6 +665,9 @@ box_entry_initialize(rb_box_t *box)
     box->is_restricted = false;
     box->policy.project = Qnil;
     box->policy.project_fd = -1;
+    box->policy.journal_fd = -1;
+    box->journal_seen = Qnil;
+    box->journal_seq = 0;
     box->parent = NULL;
     box->eval_thread = Qnil;
     box->ractor_locals = Qnil;
@@ -561,6 +701,7 @@ rb_box_gc_update_references(void *ptr)
     box->policy.project = rb_gc_location(box->policy.project);
     box->eval_thread = rb_gc_location(box->eval_thread);
     box->ractor_locals = rb_gc_location(box->ractor_locals);
+    box->journal_seen = rb_gc_location(box->journal_seen);
 }
 
 void
@@ -587,6 +728,7 @@ rb_box_entry_mark(void *ptr)
     rb_gc_mark_movable(box->policy.project);
     rb_gc_mark_movable(box->eval_thread);
     rb_gc_mark_movable(box->ractor_locals);
+    rb_gc_mark_movable(box->journal_seen);
     if (box->parent && box->parent->box_object) rb_gc_mark(box->parent->box_object);
     if (box->classext_cow_classes) {
         rb_mark_set(box->classext_cow_classes);
@@ -663,6 +805,7 @@ box_entry_free(void *ptr)
 
     free_box_st_tables(ptr);
     if (box->is_restricted && !box->parent && box->policy.project_fd >= 0) close(box->policy.project_fd);
+    if (box->is_restricted && !box->parent && box->policy.journal_fd >= 0) close(box->policy.journal_fd);
     xfree((void *)box);
 }
 
@@ -762,15 +905,16 @@ box_hide_handles(VALUE _a, VALUE _b)
 static void
 box_set_policy(rb_box_t *box, VALUE opts)
 {
-    static ID keys[3];
-    VALUE values[3], project;
+    static ID keys[4];
+    VALUE values[4], project;
 
     if (!keys[0]) {
         keys[0] = rb_intern("project");
         keys[1] = rb_intern("cpu_seconds");
         keys[2] = rb_intern("memory_bytes");
+        keys[3] = rb_intern("journal");
     }
-    rb_get_kwargs(opts, keys, 3, 0, values);
+    rb_get_kwargs(opts, keys, 3, 1, values);
 
     project = rb_funcall(rb_cFile, rb_intern("realpath"), 1, values[0]);
     if (!RTEST(rb_funcall(rb_cFile, rb_intern("directory?"), 1, project))) {
@@ -780,6 +924,14 @@ box_set_policy(rb_box_t *box, VALUE opts)
     box_init_stdlib_roots();
     box->policy.project_fd = open(RSTRING_PTR(project), O_PATH | O_DIRECTORY | O_CLOEXEC);
     if (box->policy.project_fd < 0) rb_sys_fail_str(project);
+    if (!UNDEF_P(values[3]) && !NIL_P(values[3])) {
+        VALUE journal = rb_funcall(rb_cFile, rb_intern("realpath"), 1, values[3]);
+        if (!NIL_P(box_below(journal, box->policy.project))) {
+            rb_raise(rb_eArgError, "the journal must be outside the project: %"PRIsVALUE, values[3]);
+        }
+        box->policy.journal_fd = open(RSTRING_PTR(journal), O_PATH | O_DIRECTORY | O_CLOEXEC);
+        if (box->policy.journal_fd < 0) rb_sys_fail_str(journal);
+    }
     box->policy.cpu_seconds = NUM2DBL(values[1]);
     box->policy.memory_bytes = NUM2SIZET(values[2]);
     if (box->policy.cpu_seconds <= 0 || box->policy.memory_bytes == 0) {
@@ -1443,6 +1595,7 @@ box_run_on_thread(rb_box_t *box, VALUE (*func)(VALUE), VALUE arg)
         box->stop_reason = RB_BOX_RUNNING;
         box->cpu_used = 0;
         box->allocated = 0;
+        if (!box->parent) box->journal_seen = Qnil; /* a new run journals each path again */
     }
     thread = rb_box_thread_create(box_thread_body, &call, box);
     run.thread = thread;
