@@ -54,7 +54,13 @@ struct rb_box_struct {
     const struct rb_box_struct *parent;
     VALUE eval_thread;          /* the thread running the box's current eval, or Qnil */
     VALUE ractor_locals;        /* Hash: the box's ractor-local storage in ractors it did not make, or Qnil */
+
+    /* The current run (B5): an eval, load or require called from outside the box, and everything it starts. */
+    int stop_reason;            /* enum rb_box_stop_reason */
+    double cpu_used;            /* CPU seconds of the run's threads that have ended */
+    size_t allocated;           /* bytes the run's threads allocated */
 };
+enum rb_box_stop_reason { RB_BOX_RUNNING, RB_BOX_STOPPED, RB_BOX_OUT_OF_CPU, RB_BOX_OUT_OF_MEMORY };
 typedef struct rb_box_struct rb_box_t;
 
 struct rb_box_gem_flags {
@@ -146,6 +152,11 @@ int rb_box_stat(const rb_box_t *box, VALUE path, struct stat *st, bool follow);
 int rb_box_access(const rb_box_t *box, VALUE path, int mode, bool effective);
 /* ruby_getcwd(), except that a restricted box's working directory is its project. */
 char *rb_box_getcwd(void);
+
+/* Budgets and stopping (B5). */
+void rb_box_charge_alloc(size_t bytes, bool may_raise);
+void rb_box_stop_threads(const rb_box_t *box);          /* thread.c: ends the threads box and its children own */
+double rb_box_threads_cpu(const rb_box_t *box);         /* thread.c: CPU seconds of those threads still alive */
 bool rb_box_path_reachable_p(const rb_box_t *box, VALUE path, bool write);
 /* Raises SecurityError unless a restricted box may load path ('r' Ruby, 's' extension): the standard library and,
  * for Ruby, the project's .rax/ directory; extensions only from an allowlist. */

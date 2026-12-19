@@ -1007,6 +1007,8 @@ newobj_of(rb_ractor_t *cr, VALUE klass, VALUE flags, shape_id_t shape_id, bool w
     VALUE obj = rb_gc_impl_new_obj(rb_gc_get_objspace(), cr->newobj_cache, klass, flags, wb_protected, size);
     RBASIC_SET_SHAPE_ID_NO_CHECKS(obj, shape_id);
 
+    if (UNLIKELY(ruby_box_restricted_exist)) rb_box_charge_alloc(size, false);
+
     gc_validate_pc(obj);
 
     if (UNLIKELY(rb_gc_event_hook_required_p(RUBY_INTERNAL_EVENT_NEWOBJ))) {
@@ -5173,6 +5175,7 @@ malloc_gc_allowed(void)
 static void *
 ruby_xmalloc_body(size_t size)
 {
+    if (UNLIKELY(ruby_box_restricted_exist)) rb_box_charge_alloc(size, true);
     if ((ssize_t)size < 0) {
         negative_size_allocation_error("too large allocation size");
     }
@@ -5207,6 +5210,7 @@ ruby_xmalloc2(size_t n, size_t size)
 static void *
 ruby_xmalloc2_body(size_t n, size_t size)
 {
+    if (UNLIKELY(ruby_box_restricted_exist)) rb_box_charge_alloc(xmalloc2_size(n, size), true);
     return rb_gc_impl_malloc(rb_gc_get_objspace(), xmalloc2_size(n, size), malloc_gc_allowed());
 }
 
@@ -5221,6 +5225,7 @@ ruby_xcalloc(size_t n, size_t size)
 static void *
 ruby_xcalloc_body(size_t n, size_t size)
 {
+    if (UNLIKELY(ruby_box_restricted_exist)) rb_box_charge_alloc(xmalloc2_size(n, size), true);
     return rb_gc_impl_calloc(rb_gc_get_objspace(), xmalloc2_size(n, size), malloc_gc_allowed());
 }
 
@@ -5238,6 +5243,7 @@ ruby_sized_xrealloc(void *ptr, size_t new_size, size_t old_size)
 static void *
 ruby_sized_xrealloc_body(void *ptr, size_t new_size, size_t old_size)
 {
+    if (UNLIKELY(ruby_box_restricted_exist)) rb_box_charge_alloc(new_size > old_size ? new_size - old_size : 0, true);
     if ((ssize_t)new_size < 0) {
         negative_size_allocation_error("too large allocation size");
     }
@@ -5265,6 +5271,7 @@ ruby_sized_xrealloc2(void *ptr, size_t n, size_t size, size_t old_n)
 static void *
 ruby_sized_xrealloc2_body(void *ptr, size_t n, size_t size, size_t old_n)
 {
+    if (UNLIKELY(ruby_box_restricted_exist)) rb_box_charge_alloc(xmalloc2_size(n, size) > old_n * size ? xmalloc2_size(n, size) - old_n * size : 0, true);
     size_t len = xmalloc2_size(n, size);
     return rb_gc_impl_realloc(rb_gc_get_objspace(), ptr, len, old_n * size, malloc_gc_allowed());
 }

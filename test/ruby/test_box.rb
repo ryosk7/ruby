@@ -1397,4 +1397,31 @@ class TestBox < Test::Unit::TestCase
       end
     end;
   end
+
+  def test_restricted_box_stop_and_budgets
+    assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true, timeout: 60)
+    begin;
+      require "tmpdir"
+      box = Ruby::Box.new(project: Dir.tmpdir, cpu_seconds: 1, memory_bytes: 1 << 24)
+
+      Thread.new { sleep 0.3; box.stop }
+      e = assert_raise(Ruby::Box::Stopped) { box.eval("$ran = []; begin; loop {}; rescue Exception; retry; ensure; $ran << 1; end") }
+      assert_equal "the box was stopped", e.message
+      assert_equal [], box.eval("$ran")
+
+      e = assert_raise(Ruby::Box::Stopped) { box.eval("begin; loop {}; rescue Exception; retry; end") }
+      assert_match(/CPU budget/, e.message)
+      assert_raise(Ruby::Box::Stopped) { box.eval("2.times.map { Thread.new { loop {} } }.each(&:join)") }
+      assert_raise(Ruby::Box::Stopped) { box.eval("Ruby::Box.new.eval('loop {}')") }
+
+      e = assert_raise(Ruby::Box::Stopped) { box.eval("'x' * (64 << 20)") }
+      assert_match(/allocation budget/, e.message)
+      assert_raise(Ruby::Box::Stopped) { box.eval("Array.new(1_000_000) { Object.new }") }
+
+      assert_equal :left, box.eval("Thread.new { loop {} }; :left")
+      sleep 0.1
+      assert_equal [Thread.current], Thread.list
+      assert_equal 2, box.eval("1 + 1")
+    end;
+  end
 end

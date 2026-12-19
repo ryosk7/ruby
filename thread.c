@@ -695,6 +695,10 @@ thread_start_func_2(rb_thread_t *th, VALUE *stack_start)
     if ((state = EC_EXEC_TAG()) == TAG_NONE) {
         EXEC_EVENT_HOOK(th->ec, RUBY_EVENT_THREAD_BEGIN, th->self, 0, 0, 0, Qundef);
 
+        if (th->box_owner) {
+            struct timespec ts;
+            if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) == 0) th->box_cpu_start = ts.tv_sec + ts.tv_nsec / 1e9;
+        }
         result = thread_do_start(th);
     }
 
@@ -756,6 +760,22 @@ thread_start_func_2(rb_thread_t *th, VALUE *stack_start)
 
     // The thread is effectively finished and can be joined.
     VM_ASSERT(!UNDEF_P(th->value));
+
+    if (th->box_owner && !th->box_cpu_charged && !th->stopping_box) {
+        struct timespec ts;
+        if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) == 0) {
+            RB_VM_LOCKING() {
+                const rb_box_t *b;
+                th->box_cpu_charged = true;
+                for (b = th->box_owner; b; b = b->parent) {
+                    ((rb_box_t *)b)->cpu_used += ts.tv_sec + ts.tv_nsec / 1e9 - th->box_cpu_start;
+                }
+            }
+        }
+        else {
+            th->box_cpu_charged = true;
+        }
+    }
 
     rb_threadptr_join_list_wakeup(th);
     rb_threadptr_unlock_all_locking_mutexes(th);
@@ -1037,6 +1057,49 @@ rb_box_thread_create(VALUE (*fn)(void *), void *arg, const rb_box_t *box)
         .box_owner = box,
     };
     return thread_create_core(rb_thread_alloc(rb_cThread), &params);
+}
+
+/* The threads of every ractor that box or a box it made owns: ractors made in a box are the box's too. */
+#define BOX_EACH_THREAD(box, th, body) do { \
+    rb_vm_t *box_vm_ = GET_VM(); \
+    rb_ractor_t *box_r_; \
+    RB_VM_LOCKING() { \
+        ccan_list_for_each(&box_vm_->ractor.set, box_r_, vmlr_node) { \
+            ccan_list_for_each(&box_r_->threads.set, th, lt_node) { \
+                if (!th->box_owner || !rb_box_reachable_p(box, th->box_owner)) continue; \
+                if (th->status == THREAD_KILLED) continue; \
+                body \
+            } \
+        } \
+    } \
+} while (0)
+
+void
+rb_box_stop_threads(const rb_box_t *box)
+{
+    rb_thread_t *th;
+
+    BOX_EACH_THREAD(box, th, {
+        if (th->stopping_box) continue;
+        th->stopping_box = box;
+        rb_threadptr_interrupt(th);
+    });
+}
+
+double
+rb_box_threads_cpu(const rb_box_t *box)
+{
+    rb_thread_t *th;
+    double total = 0;
+
+    BOX_EACH_THREAD(box, th, {
+        clockid_t clock;
+        struct timespec ts;
+        if (th->box_cpu_charged || th->stopping_box || !th->nt) continue; /* a stopped thread's run has ended */
+        if (pthread_getcpuclockid(th->nt->thread_id, &clock) != 0) continue;
+        if (clock_gettime(clock, &ts) == 0) total += ts.tv_sec + ts.tv_nsec / 1e9 - th->box_cpu_start;
+    });
+    return total;
 }
 
 /* A restricted box reaches only the threads it or the boxes it made own. */
@@ -2670,6 +2733,11 @@ rb_threadptr_execute_interrupts(rb_thread_t *th, int blocking_timing)
      * (break/next/redo/return/raise/throw) is being propagated.
      * Save errinfo as the interrupt might run Ruby code that could clear it. */
     const VALUE saved_errinfo = th->ec->errinfo;
+
+    if (th->stopping_box && !th->to_kill && th->status != THREAD_KILLED) {
+        /* a stopped box's thread ends now: no handle_interrupt mask defers it, no rescue catches it */
+        rb_threadptr_to_kill(th);
+    }
 
     while ((interrupt = threadptr_get_interrupts(th)) != 0) {
         int sig;

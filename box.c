@@ -531,6 +531,9 @@ box_entry_initialize(rb_box_t *box)
     box->parent = NULL;
     box->eval_thread = Qnil;
     box->ractor_locals = Qnil;
+    box->stop_reason = RB_BOX_RUNNING;
+    box->cpu_used = 0;
+    box->allocated = 0;
 }
 
 void
@@ -1310,18 +1313,109 @@ box_thread_body(void *ptr)
     return call->func(call->arg);
 }
 
-static VALUE
-box_thread_value(VALUE thread)
+static VALUE rb_eBoxStopped;
+
+struct box_run {
+    rb_box_t *box;
+    VALUE thread;
+    VALUE previous;             /* the box's eval_thread before this run */
+    bool outermost;
+};
+
+static void
+box_check_cpu(rb_box_t *box)
 {
-    return rb_funcall(thread, rb_intern("value"), 0);
+    if (box->stop_reason || !(box->policy.cpu_seconds > 0)) return;
+    if (box->cpu_used + rb_box_threads_cpu(box) > box->policy.cpu_seconds) {
+        box->stop_reason = RB_BOX_OUT_OF_CPU;
+        rb_box_stop_threads(box);
+    }
 }
 
 static VALUE
-box_thread_cleanup(VALUE thread)
+box_thread_join(VALUE thread)
 {
-    if (RTEST(rb_funcall(thread, rb_intern("alive?"), 0))) {
-        rb_funcall(thread, rb_intern("kill"), 0);
+    return rb_funcall(thread, rb_intern("join"), 1, DBL2NUM(0.02));
+}
+
+/* Waits for the run's thread, holding the box to its CPU budget meanwhile; a stopped run raises Stopped. */
+static VALUE
+box_run_wait(VALUE ptr)
+{
+    struct box_run *run = (struct box_run *)ptr;
+    rb_box_t *box = run->box;
+    VALUE joined;
+    int state;
+
+    do {
+        joined = rb_protect(box_thread_join, run->thread, &state);
+        if (state) break;
+        box_check_cpu(box);
+    } while (NIL_P(joined));
+
+    switch (box->stop_reason) {
+      case RB_BOX_STOPPED:
+        rb_raise(rb_eBoxStopped, "the box was stopped");
+      case RB_BOX_OUT_OF_CPU:
+        rb_raise(rb_eBoxStopped, "the box used up its CPU budget of %g seconds", box->policy.cpu_seconds);
+      case RB_BOX_OUT_OF_MEMORY:
+        rb_raise(rb_eBoxStopped, "the box used up its allocation budget of %"PRIuSIZE" bytes", box->policy.memory_bytes);
     }
+    if (state) rb_jump_tag(state);
+    return rb_funcall(run->thread, rb_intern("value"), 0);
+}
+
+/* A run leaves nothing running behind it: threads its code started end with it. */
+static VALUE
+box_run_cleanup(VALUE ptr)
+{
+    struct box_run *run = (struct box_run *)ptr;
+    run->box->eval_thread = run->previous;
+    if (run->outermost) rb_box_stop_threads(run->box);
+    else if (RTEST(rb_funcall(run->thread, rb_intern("alive?"), 0))) rb_funcall(run->thread, rb_intern("kill"), 0);
+    return Qnil;
+}
+
+void
+rb_box_charge_alloc(size_t bytes, bool may_raise)
+{
+    rb_execution_context_t *ec = rb_current_execution_context(false);
+    rb_thread_t *th;
+    const rb_box_t *b, *over = NULL;
+
+    if (!ec || !(th = rb_ec_thread_ptr(ec)) || !th->box_owner) return;
+    for (b = th->box_owner; b; b = b->parent) {
+        rb_box_t *m = (rb_box_t *)b;
+        size_t total = RUBY_ATOMIC_SIZE_FETCH_ADD(m->allocated, bytes) + bytes; /* ractors of the box charge it too */
+        if (m->policy.memory_bytes && total > m->policy.memory_bytes && !m->stop_reason) {
+            m->stop_reason = RB_BOX_OUT_OF_MEMORY;
+            over = m;
+        }
+    }
+    if (!over || th->stopping_box) return;
+    rb_box_stop_threads(over);
+    if (may_raise) {
+        rb_raise(rb_eNoMemError, "the box used up its allocation budget of %"PRIuSIZE" bytes", over->policy.memory_bytes);
+    }
+}
+
+/*
+ *  call-seq:
+ *    box.stop -> nil
+ *
+ *  Ends the code the restricted box is running, from any thread: every thread the box or a box it made owns ends
+ *  without running the box's +rescue+ or +ensure+ clauses, and the run raises Ruby::Box::Stopped. The box stays
+ *  usable for the next eval.
+ */
+static VALUE
+rb_box_stop(VALUE self)
+{
+    rb_box_t *box = rb_get_box_t(self);
+
+    box_check_reachable(box, "Ruby::Box#stop of another box");
+    if (!BOX_RESTRICTED_P(box)) rb_raise(rb_eArgError, "only a restricted Ruby::Box can be stopped");
+    if (!box->stop_reason) box->stop_reason = RB_BOX_STOPPED;
+    rb_box_stop_threads(box);
     return Qnil;
 }
 
@@ -1340,12 +1434,19 @@ box_run_on_thread(rb_box_t *box, VALUE (*func)(VALUE), VALUE arg)
 {
     struct box_call call = { func, arg };
     VALUE previous = box->eval_thread, thread, result;
+    struct box_run run = { box, Qnil, previous, NIL_P(previous) };
 
+    if (run.outermost) {
+        box->stop_reason = RB_BOX_RUNNING;
+        box->cpu_used = 0;
+        box->allocated = 0;
+    }
     thread = rb_box_thread_create(box_thread_body, &call, box);
+    run.thread = thread;
     box->eval_thread = thread;
     rb_funcall(thread, rb_intern("report_on_exception="), 1, Qfalse);
-    result = rb_ensure(box_thread_value, thread, box_thread_cleanup, thread);
-    box->eval_thread = previous;
+    result = rb_ensure(box_run_wait, (VALUE)&run, box_run_cleanup, (VALUE)&run);
+    RB_GC_GUARD(thread);
     RB_GC_GUARD(arg);
     return result;
 }
@@ -1841,6 +1942,8 @@ Init_Box(void)
     rb_define_method(rb_cBox, "require", rb_box_require, 1);
     rb_define_method(rb_cBox, "require_relative", rb_box_require_relative, 1);
     rb_define_method(rb_cBox, "eval", rb_box_eval, 1);
+    rb_define_method(rb_cBox, "stop", rb_box_stop, 0);
+    rb_eBoxStopped = rb_define_class_under(rb_cBox, "Stopped", rb_eStandardError);
 
     rb_define_method(rb_cBox, "inspect", rb_box_inspect, 0);
 }
