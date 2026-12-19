@@ -27,10 +27,18 @@
 #include <stdio.h>
 #include <fcntl.h>
 #include <sys/stat.h>
-#ifdef __linux__
-# include <sys/syscall.h>
-# include <linux/openat2.h>
+#include <unistd.h>
+
+/* A descriptor that only names a directory to resolve paths from. */
+#if defined(O_PATH)
+# define BOX_SEARCH O_PATH
+#elif defined(O_SEARCH)
+# define BOX_SEARCH O_SEARCH
+#else
+# define BOX_SEARCH O_RDONLY
 #endif
+#define BOX_MAX_LINKS 40
+#define BOX_MAX_DEPTH 256
 
 #ifdef HAVE_FCNTL_H
 #include <fcntl.h>
@@ -140,29 +148,110 @@ rb_box_check_capability(const char *what)
 static VALUE box_stdlib_roots = Qnil;   /* frozen array of real paths */
 static int box_stdlib_fds[BOX_STDLIB_ROOTS_MAX];
 
+/*
+ * Resolves rel below the directory root as openat2(RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS) does, with calls every
+ * POSIX system has: one component at a time from a descriptor, never following a link in the kernel. A symbolic
+ * link is read and followed only while it stays below root: an absolute target, or a ".." above root, fails with
+ * EXDEV. Returns a descriptor of the directory that holds the last component, and the component in leaf ("." for
+ * root itself); the last component is followed when it is a link and follow_last is set. A missing last
+ * component is returned too, for a create.
+ */
 static int
-box_openat2(int dirfd, const char *rel, int flags, mode_t mode)
+box_walk(int root, const char *rel, bool follow_last, char *leaf)
 {
-#ifdef __linux__
-    struct open_how how;
-    int fd;
+    int stack[BOX_MAX_DEPTH], depth = 0, links = 0, i, e;
+    char path[PATH_MAX * 2], target[PATH_MAX], *p, *end;
+    struct stat st;
+    size_t n;
 
-    memset(&how, 0, sizeof(how));
-    how.flags = (unsigned long long)(flags | O_CLOEXEC);
-# ifdef O_TMPFILE
-    if (flags & (O_CREAT | O_TMPFILE)) how.mode = mode;
-# else
-    if (flags & O_CREAT) how.mode = mode;
-# endif
-    how.resolve = RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS;
-    do {
-        fd = (int)syscall(SYS_openat2, dirfd, rel, &how, sizeof(how));
-    } while (fd < 0 && errno == EAGAIN);
-    return fd;
-#else
-    errno = ENOSYS; /* fails closed until a beneath-only open exists here */
+    if (strlen(rel) >= sizeof(path)) { errno = ENAMETOOLONG; return -1; }
+    strcpy(path, rel);
+    stack[0] = fcntl(root, F_DUPFD_CLOEXEC, 0);
+    if (stack[0] < 0) return -1;
+    p = path;
+    for (;;) {
+        bool last;
+        while (*p == '/') p++;
+        if (!*p) {
+            strcpy(leaf, ".");
+            goto found;
+        }
+        end = p;
+        while (*end && *end != '/') end++;
+        n = end - p;
+        if (n >= NAME_MAX + 1) { errno = ENAMETOOLONG; goto fail; }
+        memcpy(leaf, p, n);
+        leaf[n] = '\0';
+        p = end;
+        while (*end == '/') end++;
+        last = !*end;
+        if (strcmp(leaf, ".") == 0) continue;
+        if (strcmp(leaf, "..") == 0) {
+            if (depth == 0) { errno = EXDEV; goto fail; }
+            close(stack[depth--]);
+            continue;
+        }
+        if (fstatat(stack[depth], leaf, &st, AT_SYMLINK_NOFOLLOW) < 0) {
+            if (last && errno == ENOENT) goto found;
+            goto fail;
+        }
+        if (S_ISLNK(st.st_mode) && (!last || follow_last)) {
+            ssize_t len;
+            if (++links > BOX_MAX_LINKS) { errno = ELOOP; goto fail; }
+            len = readlinkat(stack[depth], leaf, target, sizeof(target) - 1);
+            if (len < 0) goto fail;
+            target[len] = '\0';
+            if (target[0] == '/') { errno = EXDEV; goto fail; }
+            if ((size_t)len + 1 + strlen(p) >= sizeof(path)) { errno = ENAMETOOLONG; goto fail; }
+            memmove(path + len + 1, p, strlen(p) + 1); /* the rest of the path, after the link's target */
+            memcpy(path, target, len);
+            path[len] = '/';
+            p = path;
+            continue;
+        }
+        if (last) goto found;
+        if (depth + 1 >= BOX_MAX_DEPTH) { errno = ENAMETOOLONG; goto fail; }
+        stack[depth + 1] = openat(stack[depth], leaf, BOX_SEARCH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        if (stack[depth + 1] < 0) goto fail; /* not a directory, or swapped for a link since the fstatat */
+        depth++;
+    }
+  found:
+    for (i = 0; i < depth; i++) close(stack[i]);
+    return stack[depth];
+  fail:
+    e = errno;
+    for (i = 0; i <= depth; i++) close(stack[i]);
+    errno = e;
     return -1;
-#endif
+}
+
+/* open(2) of rel below root (see box_walk). A last component swapped for a link between the walk and the open is
+ * walked again. */
+static int
+box_open_beneath(int root, const char *rel, int flags, mode_t mode)
+{
+    char leaf[NAME_MAX + 1];
+    bool follow = !(flags & O_NOFOLLOW);
+    int tries, parent, fd, e;
+    struct stat st;
+
+    for (tries = 0; tries < BOX_MAX_LINKS; tries++) {
+        parent = box_walk(root, rel, follow, leaf);
+        if (parent < 0) return -1;
+        fd = openat(parent, leaf, flags | O_NOFOLLOW | O_CLOEXEC, mode);
+        e = errno;
+        close(parent);
+        if (fd >= 0 && follow && (flags & BOX_SEARCH) == BOX_SEARCH && BOX_SEARCH != O_RDONLY &&
+            fstat(fd, &st) == 0 && S_ISLNK(st.st_mode)) {
+            close(fd); /* a descriptor that only names a path opens the link itself */
+            continue;
+        }
+        if (fd < 0 && e == ELOOP && follow) continue;
+        errno = e;
+        return fd;
+    }
+    errno = ELOOP;
+    return -1;
 }
 
 static void
@@ -187,7 +276,7 @@ box_init_stdlib_roots(void)
         if (NIL_P(entry)) continue;
         real = rb_check_realpath(Qnil, entry, NULL);
         if (NIL_P(real)) continue;
-        fd = open(RSTRING_PTR(real), O_PATH | O_DIRECTORY | O_CLOEXEC);
+        fd = open(RSTRING_PTR(real), BOX_SEARCH | O_DIRECTORY | O_CLOEXEC);
         if (fd < 0) continue;
         box_stdlib_fds[RARRAY_LEN(roots)] = fd;
         rb_ary_push(roots, rb_str_new_frozen(real));
@@ -295,10 +384,10 @@ box_journal(const rb_box_t *box, VALUE rel)
     if (slash) {
         VALUE dir = rb_str_new(p, slash - p);
         leaf = rb_str_new_cstr(slash + 1);
-        parent = box_openat2(box->policy.project_fd, RSTRING_PTR(dir), O_PATH | O_DIRECTORY, 0);
+        parent = box_open_beneath(box->policy.project_fd, RSTRING_PTR(dir), BOX_SEARCH | O_DIRECTORY, 0);
     }
     else {
-        parent = box_openat2(box->policy.project_fd, ".", O_PATH | O_DIRECTORY, 0);
+        parent = box_open_beneath(box->policy.project_fd, ".", BOX_SEARCH | O_DIRECTORY, 0);
     }
     memset(&st, 0, sizeof(st));
     if (parent < 0 || fstatat(parent, RSTRING_PTR(leaf), &st, AT_SYMLINK_NOFOLLOW) < 0) {
@@ -398,7 +487,7 @@ rb_box_open(const rb_box_t *box, VALUE path, int flags, mode_t mode)
     int dirfd;
     VALUE rel;
     if (!box_resolve(box, path, box_write_flags_p(flags), &dirfd, &rel)) return -1;
-    return box_openat2(dirfd, RSTRING_PTR(rel), flags, mode);
+    return box_open_beneath(dirfd, RSTRING_PTR(rel), flags, mode);
 }
 
 bool
@@ -432,7 +521,7 @@ rb_box_parent(const rb_box_t *box, VALUE path, bool write, VALUE *leaf)
         errno = EACCES;
         return -1;
     }
-    return box_openat2(dirfd, RSTRING_PTR(dir), O_PATH | O_DIRECTORY, 0);
+    return box_open_beneath(dirfd, RSTRING_PTR(dir), BOX_SEARCH | O_DIRECTORY, 0);
 }
 
 int
@@ -460,18 +549,31 @@ rb_box_gated_cwd(void)
 int
 rb_box_access(const rb_box_t *box, VALUE path, int mode, bool effective)
 {
-#if defined(__linux__) && defined(SYS_faccessat2)
-    int fd = rb_box_open(box, path, O_PATH, 0), r, e;
-    if (fd < 0) return -1;
-    r = (int)syscall(SYS_faccessat2, fd, "", mode, AT_EMPTY_PATH | (effective ? AT_EACCESS : 0));
-    e = errno;
-    close(fd);
-    errno = e;
-    return r;
-#else
-    errno = ENOSYS;
+    int dirfd, parent, r, e, tries;
+    VALUE rel;
+    char leaf[NAME_MAX + 1];
+    struct stat before, after;
+
+    if (!box_resolve(box, path, false, &dirfd, &rel)) return -1;
+    for (tries = 0; tries < BOX_MAX_LINKS; tries++) {
+        parent = box_walk(dirfd, RSTRING_PTR(rel), true, leaf);
+        if (parent < 0) return -1;
+        /* faccessat follows a link; checked on both sides that the leaf stayed the same object, not a link */
+        if (fstatat(parent, leaf, &before, AT_SYMLINK_NOFOLLOW) < 0) { e = errno; close(parent); errno = e; return -1; }
+        r = faccessat(parent, leaf, mode, effective ? AT_EACCESS : 0);
+        e = errno;
+        if (fstatat(parent, leaf, &after, AT_SYMLINK_NOFOLLOW) < 0 || S_ISLNK(before.st_mode) || S_ISLNK(after.st_mode) ||
+            before.st_ino != after.st_ino || before.st_dev != after.st_dev) {
+            close(parent);
+            continue;
+        }
+        close(parent);
+        errno = e;
+        RB_GC_GUARD(rel);
+        return r;
+    }
+    errno = ELOOP;
     return -1;
-#endif
 }
 
 int
@@ -492,7 +594,7 @@ rb_box_stat(const rb_box_t *box, VALUE path, struct stat *st, bool follow)
             return r;
         }
     }
-    fd = rb_box_open(box, path, O_PATH, 0);
+    fd = rb_box_open(box, path, BOX_SEARCH, 0);
     if (fd < 0) return -1;
     r = fstat(fd, st);
     e = errno;
@@ -962,14 +1064,14 @@ box_set_policy(rb_box_t *box, VALUE opts)
     }
     box->policy.project = rb_str_new_frozen(project);
     box_init_stdlib_roots();
-    box->policy.project_fd = open(RSTRING_PTR(project), O_PATH | O_DIRECTORY | O_CLOEXEC);
+    box->policy.project_fd = open(RSTRING_PTR(project), BOX_SEARCH | O_DIRECTORY | O_CLOEXEC);
     if (box->policy.project_fd < 0) rb_sys_fail_str(project);
     if (!UNDEF_P(values[3]) && !NIL_P(values[3])) {
         VALUE journal = rb_funcall(rb_cFile, rb_intern("realpath"), 1, values[3]);
         if (!NIL_P(box_below(journal, box->policy.project))) {
             rb_raise(rb_eArgError, "the journal must be outside the project: %"PRIsVALUE, values[3]);
         }
-        box->policy.journal_fd = open(RSTRING_PTR(journal), O_PATH | O_DIRECTORY | O_CLOEXEC);
+        box->policy.journal_fd = open(RSTRING_PTR(journal), BOX_SEARCH | O_DIRECTORY | O_CLOEXEC);
         if (box->policy.journal_fd < 0) rb_sys_fail_str(journal);
     }
     box->policy.cpu_seconds = NUM2DBL(values[1]);

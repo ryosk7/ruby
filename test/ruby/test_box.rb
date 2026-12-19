@@ -2351,4 +2351,36 @@ class TestBox < Test::Unit::TestCase
       assert_operator big.bytesize, :<, 50_000
     end;
   end
+
+  def test_restricted_box_follows_links_only_below_its_project
+    assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
+    begin;
+      require "tmpdir"
+      Dir.mktmpdir do |dir|
+        project = File.join(dir, "p")
+        Dir.mkdir(project)
+        Dir.mkdir(File.join(project, "sub"))
+        File.write(File.join(project, "sub", "in.txt"), "in")
+        File.write(File.join(dir, "out.txt"), "out")
+        File.symlink("sub/in.txt", File.join(project, "inside"))
+        File.symlink("sub", File.join(project, "subdir"))
+        File.symlink("../out.txt", File.join(project, "climbs"))
+        File.symlink("sub/../../out.txt", File.join(project, "climbs_later"))
+        File.symlink(File.join(dir, "out.txt"), File.join(project, "absolute"))
+        File.symlink("loop_b", File.join(project, "loop_a"))
+        File.symlink("loop_a", File.join(project, "loop_b"))
+        File.symlink("sub/new.txt", File.join(project, "to_new"))
+        box = Ruby::Box.new(project: project, cpu_seconds: 5, memory_bytes: 1 << 26)
+        assert_equal ["in", "in", true], box.eval('[File.read("inside"), File.read("subdir/in.txt"), File.exist?("subdir/in.txt")]')
+        %w[climbs climbs_later absolute].each do |name|
+          assert_raise(Errno::EXDEV, name) { box.eval("File.read(#{name.dump})") }
+          assert_equal false, box.eval("File.exist?(#{name.dump})"), name
+        end
+        assert_raise(Errno::ELOOP) { box.eval('File.read("loop_a")') }
+        box.eval('File.write("to_new", "made")')
+        assert_equal "made", File.read(File.join(project, "sub", "new.txt"))
+        assert_equal "out", File.read(File.join(dir, "out.txt"))
+      end
+    end;
+  end
 end
