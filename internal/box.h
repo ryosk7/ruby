@@ -148,6 +148,7 @@ VALUE rb_box_thread_create(VALUE (*fn)(void *), void *arg, const rb_box_t *box);
  * descriptor, so no "..", link or race leads out. Each returns -1 and sets errno when the path is out of reach.
  */
 int rb_box_open(const rb_box_t *box, VALUE path, int flags, mode_t mode);
+int rb_box_open_to_change(const rb_box_t *box, VALUE path);
 int rb_box_parent(const rb_box_t *box, VALUE path, bool write, VALUE *leaf);
 /* Runs op(dirfd, leaf, arg) on the parent directory of path, opened beneath its root; -1 with errno on failure. */
 int rb_box_at(const rb_box_t *box, VALUE path, bool write, int (*op)(int dirfd, const char *leaf, void *arg), void *arg);
