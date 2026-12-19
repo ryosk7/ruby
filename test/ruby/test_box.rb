@@ -2158,4 +2158,18 @@ class TestBox < Test::Unit::TestCase
       end
     end;
   end
+
+  def test_restricted_box_reads_installed_gems
+    assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
+    begin;
+      require "tmpdir"
+      Dir.mktmpdir do |project|
+        box = Ruby::Box.new(project: project, cpu_seconds: 10, memory_bytes: 1 << 28)
+        assert_equal "[1]", box.eval("require 'json'; JSON.generate([1])")
+        if defined?(Gem)
+          assert_raise(Errno::EACCES) { box.eval("File.write(File.join(Gem.dir, 'rax-probe'), 'x')") }
+        end
+      end
+    end;
+  end
 end

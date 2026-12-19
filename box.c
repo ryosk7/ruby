@@ -170,9 +170,16 @@ box_init_stdlib_roots(void)
 {
     VALUE load_path, roots;
     long i;
+    ID gem = rb_intern("Gem");
 
     if (!NIL_P(box_stdlib_roots)) return;
-    load_path = rb_root_box()->load_path;
+    /* The root box's load path, then the gem directories of RubyGems when it is loaded: a box reads, never
+     * writes, the code installed with Ruby and the gem specifications that RubyGems' require activates. */
+    load_path = rb_ary_dup(rb_root_box()->load_path);
+    if (rb_const_defined_at(rb_cObject, gem)) {
+        VALUE gem_path = rb_check_array_type(rb_funcall(rb_const_get_at(rb_cObject, gem), rb_intern("path"), 0));
+        if (!NIL_P(gem_path)) rb_ary_concat(load_path, gem_path);
+    }
     roots = rb_ary_new();
     for (i = 0; i < RARRAY_LEN(load_path) && RARRAY_LEN(roots) < BOX_STDLIB_ROOTS_MAX; i++) {
         VALUE entry = rb_check_string_type(RARRAY_AREF(load_path, i)), real;
