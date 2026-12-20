@@ -1717,6 +1717,35 @@ class TestBox < Test::Unit::TestCase
     end;
   end
 
+  def test_a_box_inside_a_restricted_box_with_rubygems
+    assert_separately([ENV_ENABLE_BOX, "--enable-gems"], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
+    begin;
+      require "tmpdir"
+      assert defined?(Gem)
+      box = Ruby::Box.new(project: Dir.tmpdir, cpu_seconds: 10, memory_bytes: 1 << 28)
+      assert_equal [3, "Gem::Requirement"], box.eval('b = Ruby::Box.new; [b.eval("1 + 2"), b.eval("Gem::Requirement.name")]')
+      assert_raise(SecurityError) { box.eval('Ruby::Box.new.eval("Ruby::Box.main")') }
+    end;
+  end
+
+  def test_every_box_has_prism_whole
+    assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
+    begin;
+      require "tmpdir"
+      code = <<~'RUBY'
+        v = Class.new(Prism::Visitor) { def visit_integer_node(n) = (@ints << n.value; super) }.new
+        v.instance_variable_set(:@ints, [])
+        Prism.parse("a = 1 + 2").value.accept(v)
+        [v.instance_variable_get(:@ints), Prism::Dispatcher.name, Prism::ParseResult::Comments.name]
+      RUBY
+      expected = [[1, 2], "Prism::Dispatcher", "Prism::ParseResult::Comments"]
+      boxes = 2.times.map { Ruby::Box.new(project: Dir.tmpdir, cpu_seconds: 10, memory_bytes: 1 << 28) }
+      boxes.each { assert_equal expected, _1.eval(code) }
+      assert_equal expected, boxes[0].eval("Ruby::Box.new.eval(#{code.dump})")
+      assert_equal "Prism::Visitor", Prism::Visitor.name
+    end;
+  end
+
   def test_modules_a_box_loads_are_named_as_at_the_top_level
     assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
     begin;

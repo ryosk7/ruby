@@ -1182,6 +1182,9 @@ box_initialize(int argc, VALUE *argv, VALUE box_value)
 
     rb_ivar_set(box_value, id_box_entry, entry);
 
+    /* A box made inside a restricted box is reachable from it while it loads RubyGems, which reads its own box. */
+    if (restricting) box->parent = restricting;
+
     if (ruby_box_init_done) {
         if (box_gem_flags->gem) {
             rb_vm_call_cfunc_in_box(Qnil, rb_define_gem_modules, (VALUE)box_gem_flags, Qnil,
@@ -1193,7 +1196,6 @@ box_initialize(int argc, VALUE *argv, VALUE box_value)
     if (restricting || !NIL_P(opts)) {
         if (restricting) {
             box->policy = restricting->policy;
-            box->parent = restricting;
         }
         else {
             box_set_policy(box, opts);

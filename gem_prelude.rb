@@ -6,8 +6,9 @@ begin
   # TOPLEVEL_BINDING, which always belongs to the main box, so it would run
   # Bundler code there before RubyGems finishes loading. Either way Bundler is
   # set up by RUBYOPT=-rbundler/setup after the boot sequence.
+  # A restricted box may not see box objects (Ruby::Box.current raises), and it is never the main box.
   if %i[ErrorHighlight DidYouMean SyntaxSuggest].any? {|c| Object.autoload?(c) } ||
-     (defined?(Ruby::Box) && Ruby::Box.enabled? && !Ruby::Box.current.main?)
+     (defined?(Ruby::Box) && Ruby::Box.enabled? && !(begin; Ruby::Box.current.main?; rescue SecurityError; false; end))
     bundler_setup = ENV.delete("BUNDLER_SETUP")
   end
   require 'rubygems'

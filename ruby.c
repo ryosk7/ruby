@@ -1850,8 +1850,18 @@ ruby_opt_init(ruby_cmdline_options_t *opt)
      */
     if (rb_box_available()) {
         /* Prism's extension is linked into Ruby (the parser) and can be initialized once per process: Prism is
-         * loaded in the root box, before any other box exists, so every box sees it as builtin. */
+         * loaded in the root box, before any other box exists, so every box sees it as builtin. Its autoloads are
+         * loaded too: autoload state is the process's, so a box that loaded one would take it from every box, and a
+         * restricted box may not load into the root box. Translation's parsers need other gems and stay autoloads. */
         rb_require("prism");
+        static const char *const prism_parts[] = {
+            "prism/visitor", "prism/compiler", "prism/desugar_compiler", "prism/dispatcher", "prism/dot_visitor",
+            "prism/dsl", "prism/inspect_visitor", "prism/lex_compat", "prism/lex_ripper", "prism/mutation_compiler",
+            "prism/pack", "prism/pattern", "prism/reflection", "prism/relocation", "prism/serialize",
+            "prism/string_query", "prism/translation", "prism/parse_result/comments", "prism/parse_result/errors",
+            "prism/parse_result/newlines",
+        };
+        for (size_t i = 0; i < sizeof(prism_parts) / sizeof(prism_parts[0]); i++) rb_require(prism_parts[i]);
         rb_initialize_mandatory_boxes();
     }
 
