@@ -2445,6 +2445,34 @@ class TestBox < Test::Unit::TestCase
     end;
   end
 
+def test_an_image_restores_what_it_can_when_a_class_changed_since
+  assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
+  begin;
+    require "tmpdir"
+    Dir.mktmpdir do |dir|
+      dir = File.realpath(dir)
+      file = File.join(dir, "k.rb")
+      File.write(file, "class Hits < Array; end\nclass Gone; end\n")
+      make = -> { Ruby::Box.new(project: dir, cpu_seconds: 10, memory_bytes: 1 << 28).tap { _1.eval(%q{require "box/image"}) } }
+      box = make.()
+      box.load(file)
+      box.eval("Ruby::Box::Image.mark; TOPLEVEL_BINDING.eval(%q{h = Hits[1, 2]; held = [h]; g = Gone.new; keep = 5})")
+      bytes, losses = box.eval("Ruby::Box::Image.dump(TOPLEVEL_BINDING)")
+      assert_equal [], losses
+      # Loaded at boot, the same file has changed since: Hits is no longer an Array, and Gone is gone.
+      File.write(file, "class Hits; end\n")
+      fresh = make.()
+      fresh.load(file)
+      fresh.eval("Ruby::Box::Image.mark")
+      fresh.const_set(:IMAGE, bytes)
+      failed = fresh.eval("Ruby::Box::Image.load(IMAGE, TOPLEVEL_BINDING)").sort
+      assert_equal ["local g", "local h", "local held"], failed.map(&:first)
+      assert_equal "Hits is no longer a kind of Array", failed.assoc("local h")[1]
+      assert_equal [5, nil], fresh.eval("TOPLEVEL_BINDING.eval(%q{[keep, h]})")
+    end
+  end;
+end
+
   def test_restricted_box_keeps_git_read_only_wherever_a_path_leads
     assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
     begin;

@@ -22,7 +22,9 @@ class Ruby::Box
     DUMP = Marshal.method(:dump)
     LOAD = Marshal.method(:load)
 
-    class Unimageable < StandardError; end
+class Unimageable < StandardError; end
+# A value the image holds whose class is gone or is no longer of the kind it was (a class redefined since).
+class Stale < StandardError; end
 
     # The modules reachable through constants from root.
     def self.modules_from(root)
@@ -498,6 +500,7 @@ class Ruby::Box
         @later = []
         @failed = []
         @frozen = []
+        @stale = {}
       end
 
       # Returns what could not be made again, as [what, error] pairs.
@@ -510,15 +513,21 @@ class Ruby::Box
         @image["locals"].each_key { @top.local_variable_set(_1, nil) } # before code that names them is compiled
         @entries.each_value { make_module(_1) }
         @image["code"].each { |target, _, _, anc| ancestry(mod(target), anc) }
-        @image["nodes"].each_index { obj(_1) }
-        @image["nodes"].each_with_index { |n, i| fill(@objs[i], n) }
-        @later.each { |binding, name, v| binding.local_variable_set(name, dec(v)) }
+        check_classes
+        @image["nodes"].each_index do |i|
+          obj(i) unless @stale.key?(i)
+        rescue StandardError => e
+          @stale[i] = "#{e.class}: #{e.message}"
+        end
+        spread_stale
+        @image["nodes"].each_with_index { |n, i| fill(@objs[i], n) unless @stale.key?(i) }
+        @later.each { |binding, name, v| root("local #{name}") { binding.local_variable_set(name, dec(v)) } }
         @image["code"].each { |target, list, _, _| define_all(mod(target), list.reject { late?(_1) }) }
         @image["code"].each { |target, list, _, _| define_all(mod(target), list.select { late?(_1) }) }
-        @image["code"].each { |target, _, consts, _| consts.each { |c, v, place| set_const(mod(target), c, dec(v), place) } }
-        @entries.each_value { |e| e["ivars"].each { |n, v| @mods[e["index"]].instance_variable_set(n, dec(v)) } }
-        @image["ivars"].each { |n, v| @main.instance_variable_set(n, dec(v)) }
-        @image["locals"].each { |n, v| @top.local_variable_set(n, dec(v)) }
+        @image["code"].each { |target, _, consts, _| consts.each { |c, v, place| root("#{mod(target).inspect}::#{c}") { set_const(mod(target), c, dec(v), place) } } }
+        @entries.each_value { |e| e["ivars"].each { |n, v| root(n.to_s) { @mods[e["index"]].instance_variable_set(n, dec(v)) } } }
+        @image["ivars"].each { |n, v| root(n.to_s) { @main.instance_variable_set(n, dec(v)) } }
+        @image["locals"].each { |n, v| root("local #{n}") { @top.local_variable_set(n, dec(v)) } }
         @frozen.each(&:freeze)
         @failed
       end
@@ -556,6 +565,65 @@ class Ruby::Box
       end
 
       # Sets the constant by code at the place the box's code set it, so that it is still the box's own there.
+      # A root (a local, an instance variable, a constant) whose value is stale is not set, and is named in failed.
+      def root(what)
+        yield
+      rescue Stale => e
+        @failed << [what, e.message]
+      end
+
+      KINDS = { str: String, ary: Array, hash: Hash, struct: Struct, data: Data }.freeze
+
+      # Marks the values whose class is gone, or no longer of the kind the image holds them as: a class may have been
+      # redefined since the image was made (by code loaded at boot, say).
+      def check_classes
+        @image["nodes"].each_with_index do |n, i|
+          ref = case n[0]
+                when :str, :ary then n[3]
+                when :hash then n[6]
+                when :struct, :data, :obj then n[1]
+                end
+          next unless ref
+
+          k = mod(ref)
+          base = KINDS[n[0]]
+          fits = k.is_a?(Class) && (base ? k <= base : KINDS.values.none? { k <= _1 })
+          @stale[i] = "#{ref[0] == :path ? ref[1] : k.inspect} is no longer #{base ? "a kind of #{base}" : 'a plain class'}" unless fits
+        rescue NameError => e
+          @stale[i] = e.message
+        end
+        spread_stale
+      end
+
+      # A value that holds a stale one is stale too.
+      def spread_stale
+        parents = Hash.new { |h, k| h[k] = [] }
+        @image["nodes"].each_with_index { |n, i| children(n).each { parents[_1] << i } }
+        queue = @stale.keys
+        until queue.empty?
+          j = queue.shift
+          parents[j].each do |p|
+            next if @stale.key?(p)
+
+            @stale[p] = @stale[j]
+            queue << p
+          end
+        end
+      end
+
+      def children(n)
+        refs = case n[0]
+               when :ary, :set then n[1]
+               when :hash then [*n[1], n[2], n[3]]
+               when :struct then [*n[2], *n[4].map { |_, v| v }]
+               when :obj then n[2].map { |_, v| v }
+               when :data then n[2].values
+               when :range then [n[1], n[2]]
+               else []
+               end
+        refs.filter_map { _1[0] if _1.is_a?(Array) && _1[0] }
+      end
+
       def set_const(m, name, value, place)
         name = name.to_s
         raise ArgumentError, "not a constant name: #{name}" unless name.match?(/\A[A-Z]\w*\z/)
@@ -573,6 +641,7 @@ class Ruby::Box
 
       def dec(v)
         return v unless v.is_a?(Array)
+        raise Stale, @stale[v[0]] if v[0] && @stale.key?(v[0])
         return obj(v[0]) if v[0]
 
         @frozen << v[1] if v[2]
