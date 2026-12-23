@@ -169,6 +169,7 @@ double rb_box_threads_cpu(const rb_box_t *box);         /* thread.c: CPU seconds
 bool rb_box_path_reachable_p(const rb_box_t *box, VALUE path, bool write);
 /* Raises SecurityError unless a restricted box may load path ('r' Ruby, 's' extension): the standard library and,
  * for Ruby, the project's .rax/ directory; extensions only from an allowlist. */
+bool rb_static_ext_p(const char *feature);
 void rb_box_check_load(const rb_box_t *box, VALUE path, int type);
 
 RUBY_SYMBOL_EXPORT_BEGIN

@@ -2186,4 +2186,20 @@ class TestBox < Test::Unit::TestCase
       end
     end;
   end
+
+  def test_ruby_prism_and_allowed_extensions_in_every_box
+    assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
+    begin;
+      require "tmpdir"
+      Dir.mktmpdir do |project|
+        boxes = 2.times.map { Ruby::Box.new(project: project, cpu_seconds: 10, memory_bytes: 1 << 28) }
+        boxes.each_with_index do |box, i|
+          assert_equal true, box.eval("class Ruby::Prism::Node; def mark#{i} = 1; end; Ruby::Prism.parse('1 + 1').success?")
+        end
+        assert_equal [true, false], boxes[0].eval("n = Ruby::Prism.parse('1').value; [n.respond_to?(:mark0), n.respond_to?(:mark1)]")
+        refute_respond_to Ruby::Prism.parse("1").value, :mark0
+        assert_raise(SecurityError) { boxes[0].eval("require 'etc'") }
+      end
+    end;
+  end
 end

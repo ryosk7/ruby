@@ -1551,6 +1551,14 @@ load_ext(VALUE path, VALUE fname)
     return (VALUE)handle;
 }
 
+/* Whether feature (as "name.so") is a statically linked extension not yet initialized. */
+bool
+rb_static_ext_p(const char *feature)
+{
+    rb_vm_t *vm = GET_VM();
+    return vm->static_ext_inits.num_entries && st_lookup(&vm->static_ext_inits, (st_data_t)feature, NULL);
+}
+
 static VALUE
 run_static_ext_init(VALUE vm_ptr, VALUE feature_value)
 {
