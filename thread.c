@@ -741,6 +741,7 @@ thread_start_func_2(rb_thread_t *th, VALUE *stack_start)
         if (th->box_owner) {
             double cpu;
             th->box_cpu_start = box_thread_cpu(th, &cpu) ? cpu : 0; /* unread, the whole thread's time is charged */
+            th->box_cpu_started = true;
         }
         result = thread_do_start(th);
     }
@@ -1293,6 +1294,8 @@ rb_box_threads_cpu(const rb_box_t *box)
                 double cpu;
                 if (!box_owns_thread_p(box, th)) continue;
                 if (th->box_cpu_charged || th->stopping_box || !th->nt) continue; /* a stopped thread's run has ended */
+                /* Not started yet (on master its native thread gets its id as it starts): it has used nothing. */
+                if (!th->box_cpu_started) continue;
                 /* A thread whose time cannot be read counts as past any budget: the budget fails closed. */
                 total += box_thread_cpu(th, &cpu) ? cpu - th->box_cpu_start : HUGE_VAL;
             }

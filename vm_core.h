@@ -1555,6 +1555,7 @@ typedef struct rb_thread_struct {
     const struct rb_box_struct *stopping_box; // set when that box (or an ancestor) is stopped: the thread ends
     bool box_cpu_charged;
     double box_cpu_start;     // the native thread's CPU time when the thread started: native threads are reused
+    bool box_cpu_started;     // box_cpu_start is set: the thread runs on its native thread
     rb_ractor_t *ractor;
     rb_vm_t *vm;
     struct rb_native_thread *nt;

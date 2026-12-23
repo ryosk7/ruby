@@ -2178,6 +2178,19 @@ class TestBox < Test::Unit::TestCase
     end;
   end
 
+  def test_restricted_box_counts_no_cpu_for_a_thread_not_started_yet
+    assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true, timeout: 60)
+    begin;
+      require "tmpdir"
+      box = Ruby::Box.new(project: Dir.tmpdir, cpu_seconds: 60, memory_bytes: 1 << 50)
+      # Threads made one after another, so the box's CPU is often read while one has not started on its native
+      # thread yet, whose time cannot be read: that thread has used nothing, not the whole budget.
+      code = "e = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 1.5; " \
+             "while Process.clock_gettime(Process::CLOCK_MONOTONIC) < e; 50.times.map { Thread.new { } }.each(&:join); end; :ok"
+      2.times { assert_equal :ok, box.eval(code) }
+    end;
+  end
+
   def test_restricted_box_starts_from_the_standard_streams
     assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
     begin;
