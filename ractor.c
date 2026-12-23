@@ -3803,6 +3803,54 @@ rb_ractor_courier_mark(const struct rb_gc_mark_ctx *ctx, struct rb_ractor_courie
     }
 }
 
+/*
+ * What crosses into or out of a restricted Ruby::Box is a deep copy of plain data: nil, true, false, numbers,
+ * symbols, strings, arrays, hashes and ranges, of exactly those classes and with no singleton class. Anything else
+ * (a class, a proc, an instance of a class of either box) would hand the other side a reference to live code or
+ * state, so it is refused.
+ */
+static bool
+box_plain_p(VALUE obj)
+{
+    VALUE klass;
+
+    if (SPECIAL_CONST_P(obj)) return true;
+    klass = RBASIC_CLASS(obj);
+    if (!klass || RCLASS_SINGLETON_P(klass)) return false;
+    return klass == rb_cString || klass == rb_cArray || klass == rb_cHash || klass == rb_cInteger ||
+           klass == rb_cFloat || klass == rb_cSymbol || klass == rb_cRational || klass == rb_cComplex ||
+           klass == rb_cRange;
+}
+
+static enum obj_traverse_iterator_result
+box_copy_check(VALUE obj, struct obj_traverse_data *data)
+{
+    if (!box_plain_p(obj)) {
+        rb_raise(rb_eTypeError, "only plain data crosses a restricted Ruby::Box (nil, true, false, numbers, symbols, "
+                 "strings, arrays, hashes, ranges), not %"PRIsVALUE, rb_obj_class(obj));
+    }
+    if (RB_TYPE_P(obj, T_HASH) && !NIL_P(RHASH_IFNONE(obj))) {
+        rb_raise(rb_eTypeError, "a Hash with a default value does not cross a restricted Ruby::Box");
+    }
+    return traverse_cont;
+}
+
+/* Copied the same way Ractor#send copies, once every object in it is plain data; a shareable part, such as a frozen
+ * string, is passed as it is. */
+VALUE
+rb_box_copy(VALUE obj)
+{
+    if (SPECIAL_CONST_P(obj)) return obj;
+    if (rb_obj_traverse(obj, box_copy_check, null_leave, NULL, NULL, NULL)) {
+        rb_raise(rb_eTypeError, "the object can not be copied across a restricted Ruby::Box");
+    }
+
+    struct ractor_basket *b = ractor_basket_new(GET_EC(), obj, basket_type_none, false);
+    VALUE copy = ractor_basket_value(b);
+    ractor_basket_free(b);
+    return copy;
+}
+
 // Ractor local storage
 
 struct rb_ractor_local_key_struct {

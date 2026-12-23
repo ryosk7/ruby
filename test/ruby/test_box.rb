@@ -1956,6 +1956,33 @@ class TestBox < Test::Unit::TestCase
     end;
   end
 
+  def test_only_copies_of_plain_data_cross_a_restricted_box
+    assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
+    begin;
+      require "tmpdir"
+      box = Ruby::Box.new(project: Dir.tmpdir, cpu_seconds: 5, memory_bytes: 1 << 26)
+      data = ["a", { "k" => [1, 2.5, :s, 1..2, 2**70] }]
+      box.const_set(:DATA_IN, data)
+      box.eval('DATA_IN << "box"; DATA_IN[1]["k"] << 3')
+      assert_equal ["a", { "k" => [1, 2.5, :s, 1..2, 2**70] }], data
+      assert_equal ["a", { "k" => [1, 2.5, :s, 1..2, 2**70, 3] }, "box"], box.eval("DATA_IN")
+      klass = Class.new
+      [Object.new, klass, klass.new, proc { 1 }, binding, "s".tap { def _1.x = 1 }, Hash.new(0), [Object.new],
+       Class.new(String).new("x")].each do |obj|
+        assert_raise(TypeError, obj.inspect) { box.const_set(:REFUSED, obj) }
+      end
+      assert_raise(TypeError) { box.eval("Object.new") }
+      assert_raise(TypeError) { box.eval("Class.new") }
+      assert_raise(TypeError) { box.eval("-> { 1 }") }
+      result = box.eval("$kept = [+'x']")
+      assert_not_same result, box.eval("$kept")
+      assert_equal ["x"], result
+      box.instance_variable_set(:@note, "main")
+      assert_raise(SecurityError) { box.eval("Ruby::Box.current") }
+      assert_equal 2, Ruby::Box.new.tap { _1.const_set(:O, Object.new) }.eval("1 + 1")
+    end;
+  end
+
   def test_restricted_box_is_sealed
     assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
     begin;
@@ -1967,7 +1994,7 @@ class TestBox < Test::Unit::TestCase
       assert_raise(SecurityError) { box.eval("ObjectSpace.each_object(String) {}") }
       assert_raise(SecurityError) { box.eval("at_exit {}") }
       assert_raise(Ractor::RemoteError) { box.eval("Ractor.new { Ruby::Box.main }.value") }
-      assert_not_same Thread.main, box.eval("Thread.main")
+      assert_not_equal Thread.main.object_id, box.eval("Thread.main.object_id")
       box.eval("Thread.main[:k] = 1; Ractor[:k] = 1")
       assert_nil Thread.main[:k]
       assert_nil Ractor[:k]

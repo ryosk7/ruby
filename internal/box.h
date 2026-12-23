@@ -162,6 +162,9 @@ int rb_box_access(const rb_box_t *box, VALUE path, int mode, bool effective);
 /* ruby_getcwd(), except that a restricted box's working directory is its project. */
 VALUE rb_box_gated_cwd(void);
 
+/* B3: a deep copy of plain data, for what crosses into or out of a restricted box; TypeError for anything else. */
+VALUE rb_box_copy(VALUE obj); /* ractor.c */
+
 /* Budgets and stopping (B5). */
 void rb_box_charge_alloc(size_t bytes, bool may_raise);
 void rb_box_stop_threads(const rb_box_t *box);          /* thread.c: ends the threads box and its children own */
