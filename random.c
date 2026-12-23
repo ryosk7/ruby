@@ -180,11 +180,39 @@ static const struct rb_ractor_local_storage_type default_rand_key_storage_type =
     ruby_xfree,
 };
 
+/* Not write-barrier protected: the seed is stored without one, as in the ractor's own default generator. */
+static const rb_data_type_t box_default_rand_type = {
+    "random/box-default",
+    {
+        default_rand_mark,
+        ruby_xfree,
+    },
+};
+
+/*
+ * The default generator of a restricted box in a ractor it did not make: its own, kept in the box's ractor-local
+ * table under a key no Ractor[] can name (true; Ractor[] keys are symbols). So rand in a box neither reads nor
+ * moves the host's sequence, and srand seeds only the box's.
+ */
+static rb_random_mt_t *
+box_default_rand(VALUE locals)
+{
+    VALUE holder = rb_hash_lookup2(locals, Qtrue, Qundef);
+
+    if (UNDEF_P(holder)) {
+        holder = TypedData_Wrap_Struct(0, &box_default_rand_type, ZALLOC(rb_random_mt_t));
+        rb_hash_aset(locals, Qtrue, holder);
+    }
+    return RTYPEDDATA_GET_DATA(holder);
+}
+
 static rb_random_mt_t *
 default_rand(void)
 {
     rb_random_mt_t *rnd;
+    VALUE locals = ruby_box_restricted_exist ? rb_ractor_box_locals() : Qnil;
 
+    if (!NIL_P(locals)) return box_default_rand(locals);
     if ((rnd = rb_ractor_local_storage_ptr(default_rand_key)) == NULL) {
         rnd = ZALLOC(rb_random_mt_t);
         rb_ractor_local_storage_ptr_set(default_rand_key, rnd);
@@ -993,7 +1021,6 @@ rand_mt_get_bytes(rb_random_t *rnd, void *ptr, size_t n)
 static VALUE
 rb_f_srand(int argc, VALUE *argv, VALUE obj)
 {
-    rb_box_check("srand");
     VALUE seed, old;
     rb_random_mt_t *r = default_mt();
 

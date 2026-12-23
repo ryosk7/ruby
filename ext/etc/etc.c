@@ -68,6 +68,11 @@ void rb_deprecate_constant(VALUE mod, const char *name);
 
 #include "constdefs.h"
 
+/* Raises SecurityError with the authority of a restricted Ruby::Box: the functions that tell of users, groups and
+ * the host (uname). The others stay open: nprocessors, sysconf, confstr and IO#pathconf report limits, and
+ * systmpdir and sysconfdir only name a path, which the box's path gate still decides whether it may reach. */
+void rb_box_check_capability(const char *what);
+
 #ifndef HAVE_RB_IO_DESCRIPTOR
 static int
 io_descriptor_fallback(VALUE io)
@@ -114,6 +119,7 @@ atomic_exchange(volatile rb_atomic_t *var, rb_atomic_t newval)
 static VALUE
 etc_getlogin(VALUE obj)
 {
+    rb_box_check_capability("Etc.getlogin");
     char *login;
 
 #ifdef HAVE_GETLOGIN
@@ -225,6 +231,7 @@ setup_passwd(struct passwd *pwd)
 static VALUE
 etc_getpwuid(int argc, VALUE *argv, VALUE obj)
 {
+    rb_box_check_capability("Etc.getpwuid");
 #if defined(HAVE_GETPWENT)
     VALUE id;
     rb_uid_t uid;
@@ -262,6 +269,7 @@ etc_getpwuid(int argc, VALUE *argv, VALUE obj)
 static VALUE
 etc_getpwnam(VALUE obj, VALUE nam)
 {
+    rb_box_check_capability("Etc.getpwnam");
 #ifdef HAVE_GETPWENT
     struct passwd *pwd;
     const char *p = StringValueCStr(nam);
@@ -331,6 +339,7 @@ each_passwd(void)
 static VALUE
 etc_passwd(VALUE obj)
 {
+    rb_box_check_capability("Etc.passwd");
 #ifdef HAVE_GETPWENT
     struct passwd *pw;
 
@@ -372,6 +381,7 @@ etc_passwd(VALUE obj)
 static VALUE
 etc_each_passwd(VALUE obj)
 {
+    rb_box_check_capability("Etc::Passwd.each");
 #ifdef HAVE_GETPWENT
     RETURN_ENUMERATOR(obj, 0, 0);
     each_passwd();
@@ -388,6 +398,7 @@ etc_each_passwd(VALUE obj)
 static VALUE
 etc_setpwent(VALUE obj)
 {
+    rb_box_check_capability("Etc.setpwent");
 #ifdef HAVE_GETPWENT
     setpwent();
 #endif
@@ -403,6 +414,7 @@ etc_setpwent(VALUE obj)
 static VALUE
 etc_endpwent(VALUE obj)
 {
+    rb_box_check_capability("Etc.endpwent");
 #ifdef HAVE_GETPWENT
     endpwent();
 #endif
@@ -426,6 +438,7 @@ etc_endpwent(VALUE obj)
 static VALUE
 etc_getpwent(VALUE obj)
 {
+    rb_box_check_capability("Etc.getpwent");
 #ifdef HAVE_GETPWENT
     struct passwd *pw;
 
@@ -478,6 +491,7 @@ setup_group(struct group *grp)
 static VALUE
 etc_getgrgid(int argc, VALUE *argv, VALUE obj)
 {
+    rb_box_check_capability("Etc.getgrgid");
 #ifdef HAVE_GETGRENT
     VALUE id;
     gid_t gid;
@@ -516,6 +530,7 @@ etc_getgrgid(int argc, VALUE *argv, VALUE obj)
 static VALUE
 etc_getgrnam(VALUE obj, VALUE nam)
 {
+    rb_box_check_capability("Etc.getgrnam");
 #ifdef HAVE_GETGRENT
     struct group *grp;
     const char *p = StringValueCStr(nam);
@@ -585,6 +600,7 @@ each_group(void)
 static VALUE
 etc_group(VALUE obj)
 {
+    rb_box_check_capability("Etc.group");
 #ifdef HAVE_GETGRENT
     struct group *grp;
 
@@ -625,6 +641,7 @@ etc_group(VALUE obj)
 static VALUE
 etc_each_group(VALUE obj)
 {
+    rb_box_check_capability("Etc::Group.each");
     RETURN_ENUMERATOR(obj, 0, 0);
     each_group();
     return obj;
@@ -640,6 +657,7 @@ etc_each_group(VALUE obj)
 static VALUE
 etc_setgrent(VALUE obj)
 {
+    rb_box_check_capability("Etc.setgrent");
 #ifdef HAVE_GETGRENT
     setgrent();
 #endif
@@ -655,6 +673,7 @@ etc_setgrent(VALUE obj)
 static VALUE
 etc_endgrent(VALUE obj)
 {
+    rb_box_check_capability("Etc.endgrent");
 #ifdef HAVE_GETGRENT
     endgrent();
 #endif
@@ -677,6 +696,7 @@ etc_endgrent(VALUE obj)
 static VALUE
 etc_getgrent(VALUE obj)
 {
+    rb_box_check_capability("Etc.getgrent");
 #ifdef HAVE_GETGRENT
     struct group *gr;
 
@@ -799,6 +819,7 @@ etc_systmpdir(VALUE _)
 static VALUE
 etc_uname(VALUE obj)
 {
+    rb_box_check_capability("Etc.uname");
 #ifdef _WIN32
     OSVERSIONINFOW v;
     SYSTEM_INFO s;
