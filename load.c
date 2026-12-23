@@ -855,11 +855,12 @@ feature_p_ractor_safe(const rb_box_t *box, VALUE features, VALUE load_path,
 bool
 rb_feature_provided_ractor_safe(VALUE fname)
 {
-    const rb_box_t *box = rb_current_box();
+    // The box the feature would be loaded into: for Ruby::Box#require, that box,
+    // which need not be the current one.
+    const rb_box_t *box = rb_loading_box();
 
-    // The hand-off runs on a fresh main-Ractor thread, so require_internal() there
-    // resolves rb_loading_box() to the main box, not to this one.
-    // TODO: figure out box cross-ractor box require
+    // The snapshot is of the main box's features: in another box, let the main
+    // Ractor answer, in that box.
     if (rb_box_available() && box != rb_main_box()) return false;
 
     /* require_internal() converts before search_required(), and it is the converted

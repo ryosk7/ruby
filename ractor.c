@@ -4167,12 +4167,16 @@ struct cross_ractor_require {
 
     VALUE wrap;
     bool silent;
+
+    // the Ruby::Box to require the feature into, or Qnil for the main box
+    VALUE box;
 };
 
 RUBY_REFERENCES(cross_ractor_require_refs) = {
     RUBY_REF_EDGE(struct cross_ractor_require, reader),
     RUBY_REF_EDGE(struct cross_ractor_require, as.require.feature),
     RUBY_REF_EDGE(struct cross_ractor_require, wrap),
+    RUBY_REF_EDGE(struct cross_ractor_require, box),
     RUBY_REF_END
 };
 
@@ -4188,7 +4192,7 @@ static const rb_data_type_t cross_ractor_require_data_type = {
 };
 
 static VALUE
-require_body(VALUE crr_obj)
+require_feature(VALUE recv, VALUE crr_obj)
 {
     struct cross_ractor_require *crr;
     TypedData_Get_Struct(crr_obj, struct cross_ractor_require, &cross_ractor_require_data_type, crr);
@@ -4202,8 +4206,34 @@ require_body(VALUE crr_obj)
         return INT2NUM(rb_require_internal_silent(feature));
     }
     else {
-        return rb_funcallv(Qnil, require, 1, &feature);
+        return rb_funcallv(recv, require, 1, &feature);
     }
+}
+
+static VALUE
+require_feature_in_box(VALUE recv, VALUE crr_obj)
+{
+    rb_vm_frame_flag_set_box_require(GET_EC());
+    return require_feature(recv, crr_obj);
+}
+
+static VALUE
+require_body(VALUE crr_obj)
+{
+    struct cross_ractor_require *crr;
+    TypedData_Get_Struct(crr_obj, struct cross_ractor_require, &cross_ractor_require_data_type, crr);
+
+    if (!NIL_P(crr->box)) {
+        /*
+         * This runs on a new thread of the main Ractor, whose frames belong to the main box. Like autoload, call
+         * `require` on the top self of the box that asked, in a frame running in that box, so that the feature is
+         * loaded into that box and `Kernel#require` decorations in the box are dispatched.
+         */
+        const rb_box_t *box = rb_get_box_t(crr->box);
+        return rb_vm_call_cfunc_in_box(box->top_self, require_feature_in_box, box->top_self, crr_obj,
+                                       rb_str_new_cstr("<internal:ractor-require>"), box);
+    }
+    return require_feature(Qnil, crr_obj);
 }
 
 static VALUE
@@ -4333,6 +4363,11 @@ rb_ractor_require(VALUE feature, bool silent)
     RB_OBJ_WRITE(crr_obj, &crr->as.require.feature, feature);
     crr->raised = false;
     crr->silent = silent;
+    crr->box = Qnil;
+    if (rb_box_available()) {
+        const rb_box_t *box = rb_loading_box();
+        if (box != rb_main_box()) RB_OBJ_WRITE(crr_obj, &crr->box, box->box_object);
+    }
 
     VALUE results = cross_ractor_require_on_main(crr_obj, crr, ractor_require_func);
     VALUE exc = rb_ary_pop(results);
