@@ -131,6 +131,7 @@ ISEQ_BODY_VARIABLE_MANDATORY_ONLY_ISEQ(const rb_iseq_t *iseq)
 /* Write accessors (lazily allocate variable as needed). */
 void rb_iseq_coverage_set(rb_iseq_t *iseq, VALUE cov);
 void rb_iseq_pc2branchindex_set(rb_iseq_t *iseq, VALUE h);
+void rb_iseq_bind_box(const rb_iseq_t *iseq, const struct rb_box_struct *box);
 rb_snum_t rb_iseq_flip_cnt_increment(const rb_iseq_t *iseq);
 void rb_iseq_mandatory_only_iseq_set(rb_iseq_t *iseq, const rb_iseq_t *mandatory_only_iseq);
 void rb_iseq_set_iseq_size(rb_iseq_t *iseq, unsigned int iseq_size);

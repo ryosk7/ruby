@@ -397,6 +397,8 @@ struct rb_iseq_variable {
     VALUE pc2branchindex;
     VALUE *original_iseq;
     const struct rb_iseq_struct *mandatory_only_iseq;
+    /* the box that evaluated this top-level iseq first, or 0 */
+    VALUE bound_box;
 };
 
 #define ISEQ_SIZE_BITS        13
