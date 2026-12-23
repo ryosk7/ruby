@@ -52,7 +52,7 @@ module RubyTimelineTool
     RUBY_FL_FINALIZE:       (1 << 7),
     RUBY_FL_SHAREABLE:      (1 << 8),
     RUBY_FL_WEAK_REFERENCE: (1 << 9),
-    RUBY_FL_UNUSED10:       (1 << 10),
+    RUBY_FL_WATCHED:        (1 << 10),
     RUBY_FL_FREEZE:         (1 << 11),
   })
 

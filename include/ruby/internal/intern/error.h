@@ -248,12 +248,23 @@ RBIMPL_SYMBOL_EXPORT_END()
  */
 #define rb_check_frozen_internal rb_check_frozen
 
+/**
+ * Records a write to an object ObjectSpace.watch_writes watches, and stops watching it.
+ *
+ * @internal
+ */
+void rb_obj_watched_write(VALUE obj);
+
 /** @alias{rb_check_frozen} */
 static inline void
 rb_check_frozen_inline(VALUE obj)
 {
     if (RB_UNLIKELY(RB_OBJ_FROZEN(obj))) {
         rb_error_frozen_object(obj);
+    }
+
+    if (RB_UNLIKELY(RB_FL_TEST_RAW(obj, RUBY_FL_WATCHED))) {
+        rb_obj_watched_write(obj);
     }
 
     /* ref: internal CHILLED_STRING_P()

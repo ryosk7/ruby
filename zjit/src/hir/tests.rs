@@ -3088,7 +3088,7 @@ pub(crate) mod hir_build_tests {
           PatchPoint NoEPEscape(test)
           v20:Fixnum[1] = Const Value(1)
           v22:CUInt64 = LoadField v16, :RBASIC_FLAGS@0x1001
-          v23:CUInt64 = GuardNoBitsSet v22, RUBY_FL_FREEZE=CUInt64(2048)
+          v23:CUInt64 = GuardNoBitsSet v22, RUBY_FL_FREEZE|RUBY_FL_WATCHED=CUInt64(3072)
           ArrayPush v16, v20
           v26:BasicObject = Send v9, :foo, v16 # SendFallbackReason: Uncategorized(opt_send_without_block)
           PatchPoint NoEPEscape(test)
@@ -3964,11 +3964,13 @@ pub(crate) mod hir_build_tests {
           v13:HeapBasicObject = GuardType v6, HeapBasicObject
           v14:CShape = LoadField v13, :shape_id@0x1000
           v15:CShape[0x1001] = GuardBitEquals v14, CShape(0x1001) recompile
-          StoreField v13, :@foo@0x1002, v10
+          v16:CUInt64 = LoadField v13, :RBASIC_FLAGS@0x1002
+          v17:CUInt64 = GuardNoBitsSet v16, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v13, :@foo@0x1003, v10
           WriteBarrier v13, v10
-          v18:CShape[0x1003] = Const CShape(0x1003)
-          StoreField v13, :shape_id@0x1000, v18
-          v20:HeapBasicObject = RefineType v6, HeapBasicObject
+          v20:CShape[0x1004] = Const CShape(0x1004)
+          StoreField v13, :shape_id@0x1000, v20
+          v22:HeapBasicObject = RefineType v6, HeapBasicObject
           CheckInterrupts
           Return v10
         ");
@@ -4875,7 +4877,7 @@ pub(crate) mod hir_build_tests {
           PatchPoint NoEPEscape(test)
           v19:Fixnum[1] = Const Value(1)
           v21:CUInt64 = LoadField v15, :RBASIC_FLAGS@0x1001
-          v22:CUInt64 = GuardNoBitsSet v21, RUBY_FL_FREEZE=CUInt64(2048)
+          v22:CUInt64 = GuardNoBitsSet v21, RUBY_FL_FREEZE|RUBY_FL_WATCHED=CUInt64(3072)
           ArrayPush v15, v19
           CheckInterrupts
           Return v15
@@ -4908,7 +4910,7 @@ pub(crate) mod hir_build_tests {
           v21:Fixnum[2] = Const Value(2)
           v23:Fixnum[3] = Const Value(3)
           v25:CUInt64 = LoadField v15, :RBASIC_FLAGS@0x1001
-          v26:CUInt64 = GuardNoBitsSet v25, RUBY_FL_FREEZE=CUInt64(2048)
+          v26:CUInt64 = GuardNoBitsSet v25, RUBY_FL_FREEZE|RUBY_FL_WATCHED=CUInt64(3072)
           ArrayPush v15, v19
           ArrayPush v15, v21
           ArrayPush v15, v23

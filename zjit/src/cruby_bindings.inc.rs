@@ -303,7 +303,7 @@ pub const RUBY_FL_FINALIZE: ruby_fl_type = 128;
 pub const RUBY_FL_EXIVAR: ruby_fl_type = 0;
 pub const RUBY_FL_SHAREABLE: ruby_fl_type = 256;
 pub const RUBY_FL_WEAK_REFERENCE: ruby_fl_type = 512;
-pub const RUBY_FL_UNUSED10: ruby_fl_type = 1024;
+pub const RUBY_FL_WATCHED: ruby_fl_type = 1024;
 pub const RUBY_FL_FREEZE: ruby_fl_type = 2048;
 pub const RUBY_FL_USER0: ruby_fl_type = 4096;
 pub const RUBY_FL_USER1: ruby_fl_type = 8192;
@@ -2108,7 +2108,7 @@ pub type rb_iseq_callback = ::std::option::Option<
 >;
 pub const RUBY_OFFSET_THREAD_RACTOR: zjit_struct_offsets = 24;
 pub type zjit_struct_offsets = u32;
-pub const RSTRING_DEPENDANT_MASK: zjit_string_flags = 1074288640;
+pub const RSTRING_DEPENDANT_MASK: zjit_string_flags = 1074289664;
 pub type zjit_string_flags = u32;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]

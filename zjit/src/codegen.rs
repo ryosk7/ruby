@@ -2493,11 +2493,12 @@ fn gen_array_store(jit: &mut JITState, asm: &mut Assembler, function: &Function,
     let slow_edge = || Target::Block(Box::new(lir::BranchEdge { target: slow_block, args: vec![] }));
     let result_edge = || Target::Block(Box::new(lir::BranchEdge { target: result_block, args: vec![] }));
 
-    // Store in place if the array is neither frozen nor shared and 0 <= index < length.
+    // Store in place if the array is neither frozen, watched by ObjectSpace.watch_writes nor shared and
+    // 0 <= index < length.
     let array = asm.load_mem(array);
     let index = asm.load_mem(index);
     let flags = Opnd::mem(VALUE_BITS, array, RUBY_OFFSET_RBASIC_FLAGS);
-    asm.test(flags, Opnd::UImm((RUBY_FL_FREEZE | RUBY_ELTS_SHARED) as u64));
+    asm.test(flags, Opnd::UImm((RUBY_FL_FREEZE | RUBY_FL_WATCHED | RUBY_ELTS_SHARED) as u64));
     asm.jnz(jit, slow_edge());
     let length = gen_array_length(asm, array);
     // An unsigned comparison also sends negative indices to the slow path.

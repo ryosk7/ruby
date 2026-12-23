@@ -1963,6 +1963,8 @@ pub(crate) mod ids {
         name: rb_jit_ruby2_keywords_splat_p
         name: rb_mod_name
         name: RUBY_FL_FREEZE
+        name: RUBY_FL_WATCHED
+        name: RUBY_FL_FREEZE_OR_WATCHED content: b"RUBY_FL_FREEZE|RUBY_FL_WATCHED"
         name: RUBY_ELTS_SHARED
         name: STR_DEPENDANT_MASK
         name: U8

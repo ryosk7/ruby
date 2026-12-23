@@ -8400,6 +8400,35 @@ fn test_attr_accessor_setivar() {
 }
 
 #[test]
+fn test_watch_writes_sees_compiled_writes() {
+    assert_snapshot!(inspect(r#"
+        class Point
+          attr_writer :y
+          def initialize = (@x = 0; @y = 0)
+          def move = @x = 1
+        end
+        Pair = Struct.new(:left)
+        def write_ivar(point) = point.move
+        def write_attr(point) = point.y = 1
+        def write_struct(pair) = pair.left = 1
+        def write_array(array) = array[0] = 1
+        def write_string(string) = string.setbyte(0, 98)
+        def write(roots)
+          write_ivar(roots[0])
+          write_attr(roots[1])
+          write_struct(roots[2])
+          write_array(roots[3])
+          write_string(roots[4])
+        end
+
+        write([Point.new, Point.new, Pair.new(0), [0], +"a"]) # profile
+        write([Point.new, Point.new, Pair.new(0), [0], +"a"]) # compile + run compiled code
+        roots = [Point.new, Point.new, Pair.new(0), [0], +"a", Point.new]
+        ObjectSpace.watch_writes(roots) { write(roots) }
+    "#), @"[true, true, true, true, true, false]");
+}
+
+#[test]
 fn test_attr_writer() {
     eval("
         class C

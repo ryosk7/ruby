@@ -259,11 +259,12 @@ ruby_fl_type {
     RUBY_FL_WEAK_REFERENCE = (1<<9),
 
    /**
-    * This flag is no longer in use
+    * Set on the objects ObjectSpace.watch_writes watches; the first write to such an object clears it and is
+    * recorded.
     *
     * @internal
     */
-    RUBY_FL_UNUSED10 = (1<<10),
+    RUBY_FL_WATCHED  = (1<<10),
 
     /**
      * This flag has something to do with data immutability.  When this flag is

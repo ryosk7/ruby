@@ -648,6 +648,7 @@ pub enum SideExitReason {
     GuardShape(ShapeId),
     ExpandArray,
     GuardNotFrozen,
+    GuardNotWatched,
     GuardNotShared,
     GuardStrIndependent,
     GuardLess,
@@ -5184,9 +5185,18 @@ impl Function {
         self.load_field(block, ep, id, SIZEOF_VALUE_I32 * index, return_type)
     }
 
+    /// Guard that the object is neither frozen nor watched by ObjectSpace.watch_writes, so that writing it needs
+    /// no check: the interpreter raises for the first and records the write for the second.
     pub fn guard_not_frozen(&mut self, block: BlockId, recv: InsnId, state: InsnId) {
         let flags = self.load_rbasic_flags(block, recv);
-        self.push_insn(block, Insn::GuardNoBitsSet { val: flags, mask: Const::CUInt64(RUBY_FL_FREEZE as u64), mask_name: Some(ID!(RUBY_FL_FREEZE)), reason: Box::new(SideExitReason::GuardNotFrozen), state });
+        self.push_insn(block, Insn::GuardNoBitsSet { val: flags, mask: Const::CUInt64((RUBY_FL_FREEZE | RUBY_FL_WATCHED) as u64), mask_name: Some(ID!(RUBY_FL_FREEZE_OR_WATCHED)), reason: Box::new(SideExitReason::GuardNotFrozen), state });
+    }
+
+    /// Guard that ObjectSpace.watch_writes does not watch the object, for writes whose shape guard already rules
+    /// out frozen objects.
+    pub fn guard_not_watched(&mut self, block: BlockId, recv: InsnId, state: InsnId) {
+        let flags = self.load_rbasic_flags(block, recv);
+        self.push_insn(block, Insn::GuardNoBitsSet { val: flags, mask: Const::CUInt64(RUBY_FL_WATCHED as u64), mask_name: Some(ID!(RUBY_FL_WATCHED)), reason: Box::new(SideExitReason::GuardNotWatched), state });
     }
 
     pub fn guard_not_shared(&mut self, block: BlockId, recv: InsnId, state: InsnId) {
@@ -7111,7 +7121,8 @@ impl Function {
         Ok(SetIvarSpec { profiled_type, ivar_index, next_shape })
     }
 
-    fn emit_optimized_setivar(&mut self, block: BlockId, self_val: InsnId, id: ID, val: InsnId, spec: SetIvarSpec) {
+    fn emit_optimized_setivar(&mut self, block: BlockId, self_val: InsnId, id: ID, val: InsnId, spec: SetIvarSpec, state: InsnId) {
+        self.guard_not_watched(block, self_val, state);
         let offset = ROBJECT_OFFSET_AS_ARY + (SIZEOF_VALUE * spec.ivar_index.to_usize()) as i32;
 
         // See ROBJECT_FIELDS() from include/ruby/internal/core/robject.h
@@ -7154,7 +7165,7 @@ impl Function {
         let self_val = self.guard_heap(block, self_val, state);
         let shape = self.load_shape(block, self_val);
         self.guard_shape(block, shape, profiled_type.shape(), state, recompile);
-        self.emit_optimized_setivar(block, self_val, id, val, spec);
+        self.emit_optimized_setivar(block, self_val, id, val, spec, state);
         Ok(())
     }
 
@@ -9434,7 +9445,7 @@ impl Function {
             false,
             |spec| spec.profiled_type.shape(),
             |fun, block, spec| {
-                fun.emit_optimized_setivar(block, self_param, id, val, spec);
+                fun.emit_optimized_setivar(block, self_param, id, val, spec, exit_id);
                 None
             },
             |fun, block| {
