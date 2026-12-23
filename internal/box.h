@@ -146,6 +146,7 @@ rb_box_gated(void)
 }
 VALUE rb_box_main_thread(const rb_box_t *box);
 VALUE rb_box_ractor_locals(const rb_box_t *box);
+VALUE rb_ractor_box_locals(void);                       /* ractor.c: that table for the current ractor, or Qnil */
 VALUE rb_box_thread_create(VALUE (*fn)(void *), void *arg, const rb_box_t *box);
 
 /*

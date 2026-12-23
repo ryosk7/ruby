@@ -649,7 +649,7 @@ rb_box_stat(const rb_box_t *box, VALUE path, struct stat *st, bool follow)
  * objects or native code except through the gated Ruby API. */
 static const char *const box_extension_allowlist[] = {
     "bigdecimal", "cgi/escape", "date_core", "digest", "digest/bubblebabble", "digest/md5", "digest/rmd160", "digest/sha1",
-    "digest/sha2", "erb/escape", "fcntl", "io/nonblock", "io/wait", "json/ext/generator", "json/ext/parser",
+    "digest/sha2", "erb/escape", "etc", "fcntl", "io/nonblock", "io/wait", "json/ext/generator", "json/ext/parser",
     "monitor", "nkf", "prism/prism", "psych", "racc/cparse", "rbconfig/sizeof", "ripper", "ruby/prism/prism", "socket",
     "stringio", "strscan", "zlib",
     NULL

@@ -2010,7 +2010,17 @@ class TestBox < Test::Unit::TestCase
       assert_not_include instance_variables, :@top_ivar
       assert_equal 1, box.eval("TOPLEVEL_BINDING.eval('define_method(:top_dm) { 1 }; top_dm')")
       assert_raise(SecurityError) { box.eval("Regexp.timeout = 1") }
-      assert_raise(SecurityError) { box.eval("srand(1)") }
+      srand(7)
+      expected = [rand, rand]
+      srand(7)
+      first = rand
+      box.eval("srand(1)")
+      assert_equal [1, 2], [box.eval("srand(2)"), box.eval("srand(1)")]
+      seq = box.eval("[rand, rand]")
+      box.eval("srand(1)")
+      other.eval("srand(1); 3.times { rand }")
+      assert_equal seq, box.eval("[rand, rand]")
+      assert_equal expected, [first, rand]
     end;
   end
 
@@ -2111,6 +2121,14 @@ class TestBox < Test::Unit::TestCase
         end
         assert_raise(SecurityError) { box.eval("require 'socket'; TCPSocket.new('127.0.0.1', 1)") }
         assert_raise(SecurityError) { box.eval("require 'socket'; Addrinfo.getaddrinfo('localhost', nil)") }
+        assert_operator box.eval("require 'etc'; Etc.nprocessors"), :>=, 1
+        assert_kind_of Integer, box.eval("Etc.sysconf(Etc::SC_PAGESIZE)")
+        assert_raise(Errno::EACCES) { box.eval("Dir.children(Etc.systmpdir)") }
+        %w[Etc.getlogin Etc.getpwuid Etc.getpwnam('root') Etc.passwd Etc::Passwd.each{} Etc.getpwent Etc.setpwent
+           Etc.endpwent Etc.getgrgid Etc.getgrnam('root') Etc.group Etc::Group.each{} Etc.getgrent Etc.setgrent
+           Etc.endgrent Etc.uname].each do |code|
+          assert_raise(SecurityError, code) { box.eval(code) }
+        end
         assert_raise(SecurityError) { box.eval("require #{File.join(root, "lib.rb").dump}") }
         assert_raise(SecurityError) { box.eval("$LOAD_PATH.unshift(#{root.dump}); require 'lib'") }
         assert_raise(SecurityError) { box.eval("RubyVM::InstructionSequence.load_from_binary(RubyVM::InstructionSequence.compile('1').to_binary)") }
@@ -2233,7 +2251,7 @@ class TestBox < Test::Unit::TestCase
         end
         assert_equal [true, false], boxes[0].eval("n = Ruby::Prism.parse('1').value; [n.respond_to?(:mark0), n.respond_to?(:mark1)]")
         refute_respond_to Ruby::Prism.parse("1").value, :mark0
-        assert_raise(SecurityError) { boxes[0].eval("require 'etc'") }
+        assert_raise(SecurityError) { boxes[0].eval("require 'objspace'") }
       end
     end;
   end

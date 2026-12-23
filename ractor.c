@@ -4127,6 +4127,13 @@ ractor_box_locals(rb_ractor_t *cr)
     return rb_box_ractor_locals(box);
 }
 
+/* The same table for the current ractor, for C code that keeps a ractor-local value of its own (random.c). */
+VALUE
+rb_ractor_box_locals(void)
+{
+    return ractor_box_locals(GET_RACTOR());
+}
+
 static VALUE
 ractor_local_value(rb_execution_context_t *ec, VALUE self, VALUE sym)
 {
