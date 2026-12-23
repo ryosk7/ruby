@@ -397,6 +397,9 @@ struct rb_iseq_variable {
     VALUE pc2branchindex;
     VALUE *original_iseq;
     const struct rb_iseq_struct *mandatory_only_iseq;
+    /* The Ruby::Box object of the first box that evaluated this top-level iseq, or 0. Its inline
+     * caches hold that box's constants and methods, so it runs in no other box. */
+    VALUE bound_box;
 };
 
 #define ISEQ_SIZE_BITS        13
