@@ -2384,6 +2384,36 @@ class TestBox < Test::Unit::TestCase
     end;
   end
 
+  def test_a_box_inside_a_restricted_box_with_rubygems
+    assert_separately([ENV_ENABLE_BOX, "--enable-gems"], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
+    begin;
+      require "tmpdir"
+      assert defined?(Gem)
+      box = Ruby::Box.new(project: Dir.tmpdir, cpu_seconds: 10, memory_bytes: 1 << 28)
+      assert_equal [3, "Gem::Requirement"], box.eval('b = Ruby::Box.new; [b.eval("1 + 2"), b.eval("Gem::Requirement.name")]')
+      assert_raise(SecurityError) { box.eval('Ruby::Box.new.eval("Ruby::Box.main")') }
+    end;
+  end
+
+  def test_every_box_has_ruby_prism_whole
+    assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
+    begin;
+      require "tmpdir"
+      code = <<~'RUBY'
+        v = Class.new(Ruby::Prism::Visitor) { def visit_integer_node(n) = (@ints << n.value; super) }.new
+        v.instance_variable_set(:@ints, [])
+        Ruby::Prism.parse("a = 1 + 2").value.accept(v)
+        lines = Ruby::Prism.parse("a\nb").tap(&:mark_newlines!).value.statements.body
+        [v.instance_variable_get(:@ints), Ruby::Prism::Dispatcher.name, lines.map(&:newline_flag?)]
+      RUBY
+      expected = [[1, 2], "Ruby::Prism::Dispatcher", [true, true]]
+      boxes = 2.times.map { Ruby::Box.new(project: Dir.tmpdir, cpu_seconds: 10, memory_bytes: 1 << 28) }
+      boxes.each { assert_equal expected, _1.eval(code) }
+      assert_equal expected, boxes[0].eval("Ruby::Box.new.eval(#{code.dump})")
+      assert_equal "Ruby::Prism::Visitor", Ruby::Prism::Visitor.name
+    end;
+  end
+
   def test_modules_a_box_loads_are_named_as_at_the_top_level
     assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
     begin;
