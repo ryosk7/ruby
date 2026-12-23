@@ -1549,7 +1549,8 @@ rb_ractor_dump(void)
 /*
  * A restricted box keeps its own $stdin, $stdout and $stderr (in its gvar_tbl, once it reads or assigns them), and
  * what Kernel#puts, #p, #warn and the interpreter's own messages use is that same object. It is the restricted box on
- * the stack, also where the current box is not it (a parse in its load). Other boxes share the Ractor's streams.
+ * the stack, also where the current box is not it (a parse in its load), or else the box that made the thread. Other
+ * boxes share the Ractor's streams.
  */
 static VALUE
 ractor_box_std(const char *name, VALUE process_wide)
@@ -1557,6 +1558,8 @@ ractor_box_std(const char *name, VALUE process_wide)
     const rb_box_t *box = rb_box_gated();
     VALUE v;
 
+    /* A thread the box made reports its end (an exception it died of) with no frame of the box left. */
+    if (!box && ruby_box_restricted_exist) box = GET_THREAD()->box_owner;
     if (!box || NIL_P(box->gvar_tbl) || !RB_TYPE_P(box->gvar_tbl, T_HASH)) return process_wide;
     v = rb_hash_lookup2(box->gvar_tbl, ID2SYM(rb_intern(name)), Qundef);
     if (UNDEF_P(v)) {

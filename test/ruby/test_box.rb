@@ -2192,6 +2192,7 @@ class TestBox < Test::Unit::TestCase
       assert_equal [ino.(STDOUT), ino.(STDERR), ino.(STDIN)],
                    box.eval("[$stdout, $stderr, $stdin].map { [_1.stat.dev, _1.stat.ino] }")
       box.eval("print 'x'; $stdout.flush; nil")
+      box.eval("Thread.new { raise %q{died} }.join rescue nil; nil") # a thread's report of the exception it died of
       w.close
       assert_equal "", r.read
     end;
