@@ -1774,10 +1774,30 @@ struct box_eval {
 };
 
 static VALUE
-box_eval_body(VALUE ptr)
+box_eval_restore_top_self(VALUE self)
+{
+    GET_THREAD()->top_self = self;
+    return Qnil;
+}
+
+static VALUE
+box_eval_iseq(VALUE ptr)
 {
     struct box_eval *e = (struct box_eval *)ptr;
     return rb_iseq_eval(e->iseq, e->box);
+}
+
+/* The code runs with the box's top self, as a file loaded into the box does. */
+static VALUE
+box_eval_body(VALUE ptr)
+{
+    struct box_eval *e = (struct box_eval *)ptr;
+    rb_thread_t *th = GET_THREAD();
+    VALUE self = th->top_self;
+
+    if (!e->box->top_self) return box_eval_iseq(ptr);
+    th->top_self = e->box->top_self;
+    return rb_ensure(box_eval_iseq, ptr, box_eval_restore_top_self, self);
 }
 
 static VALUE
