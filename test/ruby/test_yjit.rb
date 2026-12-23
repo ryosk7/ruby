@@ -715,6 +715,24 @@ class TestYJIT < Test::Unit::TestCase
     RUBY
   end
 
+  def test_watch_writes_sees_compiled_writes
+    assert_compiles(<<~'RUBY', result: [true, true, false], exits: :any)
+      class Point
+        def initialize = @x = 0
+        def move = @x += 1
+      end
+      Pair = Struct.new(:left)
+      def write(point, pair)
+        point.move
+        pair.left = 1
+      end
+      point, pair, other = Point.new, Pair.new(0), Point.new
+      write(Point.new, Pair.new(0))
+      write(Point.new, Pair.new(0))
+      ObjectSpace.watch_writes([point, pair, other]) { write(point, pair) }
+    RUBY
+  end
+
   def test_struct_aset_guards_recv_is_not_frozen
     assert_compiles(<<~RUBY, result: :ok, exits: { opt_send_without_block: 1 })
       def foo(obj)

@@ -3321,6 +3321,11 @@ fn gen_set_ivar(
             Counter::setivar_megamorphic,
         );
 
+        // A write to an object ObjectSpace.watch_writes watches is recorded by the interpreter.
+        let flags = asm.load(Opnd::mem(VALUE_BITS, recv, RUBY_OFFSET_RBASIC_FLAGS));
+        asm.test(flags, (RUBY_FL_WATCHED as u64).into());
+        asm.jnz(Target::side_exit(Counter::setivar_watched));
+
         let write_val;
 
         match (ivar_index, new_shape) {
@@ -9072,12 +9077,13 @@ fn gen_struct_aset(
     }
 
     // Even if the comptime recv was not frozen, future recv may be. So we need to emit a guard
-    // that the recv is not frozen.
+    // that the recv is not frozen. A write to an object ObjectSpace.watch_writes watches is recorded by the
+    // interpreter, so exit for those too.
     // We know all structs are heap objects, so we can check the flag directly.
     let recv = asm.stack_opnd(1);
     let recv = asm.load(recv);
     let flags = asm.load(Opnd::mem(VALUE_BITS, recv, RUBY_OFFSET_RBASIC_FLAGS));
-    asm.test(flags, (RUBY_FL_FREEZE as u64).into());
+    asm.test(flags, ((RUBY_FL_FREEZE | RUBY_FL_WATCHED) as u64).into());
     asm.jnz(Target::side_exit(Counter::opt_aset_frozen));
 
     // Not frozen, so we can proceed.

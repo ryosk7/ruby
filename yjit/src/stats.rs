@@ -477,6 +477,7 @@ make_counters! {
 
     setivar_not_heap,
     setivar_frozen,
+    setivar_watched,
     setivar_megamorphic,
 
     definedivar_not_heap,

@@ -1686,6 +1686,7 @@ vm_setinstancevariable(const rb_iseq_t *iseq, VALUE obj, ID id, VALUE val, IVC i
         return;
     }
 
+    if (UNLIKELY(RB_FL_TEST_RAW(obj, RUBY_FL_WATCHED))) rb_obj_watched_write(obj);
     rb_setivar_cache cache = rb_setivar_cache_unpack(vm_ic_atomic_cache_read(ic));
     if (UNLIKELY(UNDEF_P(vm_setivar(obj, val, cache)))) {
         switch (BUILTIN_TYPE(obj)) {

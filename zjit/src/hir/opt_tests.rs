@@ -2139,9 +2139,9 @@ mod hir_opt_tests {
           v85:NilClass = RefineType v64, NilClass
           PatchPoint MethodRedefined(NilClass@0x10f0, to_i@0x10c0, cme:0x10f8)
           PushInlineFrame :to_i, v85 (0x1120), num_args=0
-          v150:Fixnum[0] = Const Value(0)
+          v154:Fixnum[0] = Const Value(0)
           PopInlineFrame
-          Jump bb12(v150)
+          Jump bb12(v154)
         bb13():
           v88:BasicObject = Send v64, :to_i # SendFallbackReason: Send: polymorphic fallback
           Jump bb12(v88)
@@ -2149,27 +2149,31 @@ mod hir_opt_tests {
           PatchPoint NoEPEscape(==)
           v93:Fixnum[1] = Const Value(1)
           PatchPoint MethodRedefined(Integer@0x10b8, +@0x1140, cme:0x1148)
-          v137:Fixnum = GuardType v77, Fixnum recompile
-          v138:Fixnum = FixnumAdd v137, v93
+          v141:Fixnum = GuardType v77, Fixnum recompile
+          v142:Fixnum = FixnumAdd v141, v93
           v99:CShape = LoadField v29, :shape_id@0x10b0
           v100:CShape[0x10b1] = Const CShape(0x10b1)
           v101:CBool = IsBitEqual v99, v100
           CondBranch v101, bb18(), bb19()
         bb18():
-          StoreField v29, :@count@0x10b2, v138
+          v103:CUInt64 = LoadField v29, :RBASIC_FLAGS@0x1170
+          v104:CUInt64 = GuardNoBitsSet v103, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v29, :@count@0x10b2, v142
           Jump bb17()
         bb19():
-          v106:CShape[0x10b3] = GuardBitEquals v99, CShape(0x10b3) recompile
-          StoreField v29, :@count@0x10b2, v138
-          v110:CShape[0x10b1] = Const CShape(0x10b1)
-          StoreField v29, :shape_id@0x10b0, v110
+          v108:CShape[0x10b3] = GuardBitEquals v99, CShape(0x10b3) recompile
+          v110:CUInt64 = LoadField v29, :RBASIC_FLAGS@0x1170
+          v111:CUInt64 = GuardNoBitsSet v110, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v29, :@count@0x10b2, v142
+          v114:CShape[0x10b1] = Const CShape(0x10b1)
+          StoreField v29, :shape_id@0x10b0, v114
           Jump bb17()
         bb17():
           PatchPoint NoEPEscape(==)
           PatchPoint NoSingletonClass(CustomEq@0x1008)
-          PatchPoint MethodRedefined(CustomEq@0x1008, equal?@0x1170, cme:0x1178)
+          PatchPoint MethodRedefined(CustomEq@0x1008, equal?@0x1171, cme:0x1178)
           PopInlineFrame
-          v160:FalseClass = Const Value(false)
+          v164:FalseClass = Const Value(false)
           PatchPoint NoEPEscape(!=)
           PopInlineFrame
           v21:NilClass = Const Value(nil)
@@ -7583,9 +7587,11 @@ mod hir_opt_tests {
           PushInlineFrame :initialize, v45 (0x1068), num_args=1
           v62:CShape = LoadField v45, :shape_id@0x1088
           v63:CShape[0x1089] = GuardBitEquals v62, CShape(0x1089) recompile
-          StoreField v45, :@x@0x108a, v15
-          v66:CShape[0x108b] = Const CShape(0x108b)
-          StoreField v45, :shape_id@0x1088, v66
+          v64:CUInt64 = LoadField v45, :RBASIC_FLAGS@0x108a
+          v65:CUInt64 = GuardNoBitsSet v64, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v45, :@x@0x108b, v15
+          v68:CShape[0x108c] = Const CShape(0x108c)
+          StoreField v45, :shape_id@0x1088, v68
           PatchPoint NoEPEscape(initialize)
           PopInlineFrame
           CheckInterrupts
@@ -9491,7 +9497,9 @@ mod hir_opt_tests {
           v13:HeapBasicObject = GuardType v6, HeapBasicObject
           v14:CShape = LoadField v13, :shape_id@0x1000
           v15:CShape[0x1001] = GuardBitEquals v14, CShape(0x1001) recompile
-          StoreField v13, :@foo@0x1002, v10
+          v16:CUInt64 = LoadField v13, :RBASIC_FLAGS@0x1002
+          v17:CUInt64 = GuardNoBitsSet v16, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v13, :@foo@0x1003, v10
           CheckInterrupts
           Return v10
         ");
@@ -9530,9 +9538,11 @@ mod hir_opt_tests {
         bb3(v9:HeapBasicObject, v10:BasicObject):
           v17:CShape = LoadField v9, :shape_id@0x1001
           v18:CShape[0x1002] = GuardBitEquals v17, CShape(0x1002) recompile
-          v19:IMemo = LoadField v9, :as_heap@0x1003
-          StoreField v19, :@v0@0x1003, v10
-          WriteBarrier v19, v10
+          v19:CUInt64 = LoadField v9, :RBASIC_FLAGS@0x1003
+          v20:CUInt64 = GuardNoBitsSet v19, RUBY_FL_WATCHED=CUInt64(1024)
+          v21:IMemo = LoadField v9, :as_heap@0x1004
+          StoreField v21, :@v0@0x1004, v10
+          WriteBarrier v21, v10
           PatchPoint NoEPEscape(test)
           CheckInterrupts
           Return v10
@@ -9560,9 +9570,11 @@ mod hir_opt_tests {
           v13:HeapBasicObject = GuardType v6, HeapBasicObject
           v14:CShape = LoadField v13, :shape_id@0x1000
           v15:CShape[0x1001] = GuardBitEquals v14, CShape(0x1001) recompile
-          StoreField v13, :@foo@0x1002, v10
-          v18:CShape[0x1003] = Const CShape(0x1003)
-          StoreField v13, :shape_id@0x1000, v18
+          v16:CUInt64 = LoadField v13, :RBASIC_FLAGS@0x1002
+          v17:CUInt64 = GuardNoBitsSet v16, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v13, :@foo@0x1003, v10
+          v20:CShape[0x1004] = Const CShape(0x1004)
+          StoreField v13, :shape_id@0x1000, v20
           CheckInterrupts
           Return v10
         ");
@@ -9626,15 +9638,19 @@ mod hir_opt_tests {
           v10:Fixnum[1] = Const Value(1)
           v13:CShape = LoadField v6, :shape_id@0x1000
           v14:CShape[0x1001] = GuardBitEquals v13, CShape(0x1001) recompile
-          StoreField v6, :@foo@0x1002, v10
-          v17:CShape[0x1003] = Const CShape(0x1003)
-          StoreField v6, :shape_id@0x1000, v17
-          v22:Fixnum[2] = Const Value(2)
-          StoreField v6, :@bar@0x1004, v22
-          v30:CShape[0x1005] = Const CShape(0x1005)
-          StoreField v6, :shape_id@0x1000, v30
+          v15:CUInt64 = LoadField v6, :RBASIC_FLAGS@0x1002
+          v16:CUInt64 = GuardNoBitsSet v15, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v6, :@foo@0x1003, v10
+          v19:CShape[0x1004] = Const CShape(0x1004)
+          StoreField v6, :shape_id@0x1000, v19
+          v24:Fixnum[2] = Const Value(2)
+          v30:CUInt64 = LoadField v6, :RBASIC_FLAGS@0x1002
+          v31:CUInt64 = GuardNoBitsSet v30, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v6, :@bar@0x1005, v24
+          v34:CShape[0x1006] = Const CShape(0x1006)
+          StoreField v6, :shape_id@0x1000, v34
           CheckInterrupts
-          Return v22
+          Return v24
         ");
     }
 
@@ -9699,13 +9715,17 @@ mod hir_opt_tests {
           v16:CBool = IsBitEqual v14, v15
           CondBranch v16, bb5(), bb6()
         bb5():
-          StoreField v6, :@a@0x1002, v10
-          v20:CShape[0x1003] = Const CShape(0x1003)
-          StoreField v6, :shape_id@0x1000, v20
+          v18:CUInt64 = LoadField v6, :RBASIC_FLAGS@0x1002
+          v19:CUInt64 = GuardNoBitsSet v18, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v6, :@a@0x1003, v10
+          v22:CShape[0x1004] = Const CShape(0x1004)
+          StoreField v6, :shape_id@0x1000, v22
           Jump bb4()
         bb6():
-          v23:CShape[0x1004] = GuardBitEquals v14, CShape(0x1004) recompile
-          StoreField v6, :@a@0x1005, v10
+          v25:CShape[0x1005] = GuardBitEquals v14, CShape(0x1005) recompile
+          v27:CUInt64 = LoadField v6, :RBASIC_FLAGS@0x1002
+          v28:CUInt64 = GuardNoBitsSet v27, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v6, :@a@0x1006, v10
           Jump bb4()
         bb4():
           CheckInterrupts
@@ -12056,19 +12076,25 @@ mod hir_opt_tests {
         bb3(v13:HeapBasicObject, v14:BasicObject, v15:BasicObject, v16:BasicObject):
           v22:CShape = LoadField v13, :shape_id@0x1003
           v23:CShape[0x1004] = GuardBitEquals v22, CShape(0x1004) recompile
-          StoreField v13, :@a@0x1005, v14
+          v24:CUInt64 = LoadField v13, :RBASIC_FLAGS@0x1005
+          v25:CUInt64 = GuardNoBitsSet v24, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v13, :@a@0x1006, v14
           WriteBarrier v13, v14
-          v26:CShape[0x1006] = Const CShape(0x1006)
-          StoreField v13, :shape_id@0x1003, v26
+          v28:CShape[0x1007] = Const CShape(0x1007)
+          StoreField v13, :shape_id@0x1003, v28
           PatchPoint NoEPEscape(initialize)
-          StoreField v13, :@b@0x1007, v15
+          v39:CUInt64 = LoadField v13, :RBASIC_FLAGS@0x1005
+          v40:CUInt64 = GuardNoBitsSet v39, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v13, :@b@0x1008, v15
           WriteBarrier v13, v15
-          v39:CShape[0x1008] = Const CShape(0x1008)
-          StoreField v13, :shape_id@0x1003, v39
-          StoreField v13, :@c@0x1009, v16
+          v43:CShape[0x1009] = Const CShape(0x1009)
+          StoreField v13, :shape_id@0x1003, v43
+          v55:CUInt64 = LoadField v13, :RBASIC_FLAGS@0x1005
+          v56:CUInt64 = GuardNoBitsSet v55, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v13, :@c@0x100a, v16
           WriteBarrier v13, v16
-          v53:CShape[0x100a] = Const CShape(0x100a)
-          StoreField v13, :shape_id@0x1003, v53
+          v59:CShape[0x100b] = Const CShape(0x100b)
+          StoreField v13, :shape_id@0x1003, v59
           CheckInterrupts
           Return v16
         ");
@@ -12574,14 +12600,18 @@ mod hir_opt_tests {
           v16:CBool = IsBitEqual v14, v15
           CondBranch v16, bb5(), bb6()
         bb5():
-          StoreField v6, :@foo@0x1002, v10
+          v18:CUInt64 = LoadField v6, :RBASIC_FLAGS@0x1002
+          v19:CUInt64 = GuardNoBitsSet v18, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v6, :@foo@0x1003, v10
           Jump bb4()
         bb6():
-          v21:CShape[0x1003] = Const CShape(0x1003)
-          v22:CBool = IsBitEqual v14, v21
-          CondBranch v22, bb7(), bb8()
+          v23:CShape[0x1004] = Const CShape(0x1004)
+          v24:CBool = IsBitEqual v14, v23
+          CondBranch v24, bb7(), bb8()
         bb7():
-          StoreField v6, :@foo@0x1004, v10
+          v28:CUInt64 = LoadField v6, :RBASIC_FLAGS@0x1002
+          v29:CUInt64 = GuardNoBitsSet v28, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v6, :@foo@0x1005, v10
           Jump bb4()
         bb8():
           SetIvar v6, :@foo, v10
@@ -13399,7 +13429,9 @@ mod hir_opt_tests {
           v13:HeapBasicObject = GuardType v6, HeapBasicObject
           v14:CShape = LoadField v13, :shape_id@0x1000
           v15:CShape[0x1001] = GuardBitEquals v14, CShape(0x1001) recompile
-          StoreField v13, :@a@0x1002, v10
+          v16:CUInt64 = LoadField v13, :RBASIC_FLAGS@0x1002
+          v17:CUInt64 = GuardNoBitsSet v16, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v13, :@a@0x1003, v10
           CheckInterrupts
           Return v10
         ");
@@ -13439,9 +13471,11 @@ mod hir_opt_tests {
           v13:HeapBasicObject = GuardType v6, HeapBasicObject
           v14:CShape = LoadField v13, :shape_id@0x1000
           v15:CShape[0x1001] = GuardBitEquals v14, CShape(0x1001) recompile
-          StoreField v13, :@b@0x1002, v10
-          v18:CShape[0x1003] = Const CShape(0x1003)
-          StoreField v13, :shape_id@0x1000, v18
+          v16:CUInt64 = LoadField v13, :RBASIC_FLAGS@0x1002
+          v17:CUInt64 = GuardNoBitsSet v16, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v13, :@b@0x1003, v10
+          v20:CShape[0x1004] = Const CShape(0x1004)
+          StoreField v13, :shape_id@0x1000, v20
           CheckInterrupts
           Return v10
         ");
@@ -14896,9 +14930,11 @@ mod hir_opt_tests {
           v30:ObjectSubclass[class_exact:C] = GuardType v10, ObjectSubclass[class_exact:C] recompile
           v32:CShape = LoadField v30, :shape_id@0x1040
           v33:CShape[0x1041] = GuardBitEquals v32, CShape(0x1041) recompile
-          StoreField v30, :@foo@0x1042, v17
-          v35:CShape[0x1043] = Const CShape(0x1043)
-          StoreField v30, :shape_id@0x1040, v35
+          v34:CUInt64 = LoadField v30, :RBASIC_FLAGS@0x1042
+          v35:CUInt64 = GuardNoBitsSet v34, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v30, :@foo@0x1043, v17
+          v37:CShape[0x1044] = Const CShape(0x1044)
+          StoreField v30, :shape_id@0x1040, v37
           PatchPoint NoEPEscape(test)
           CheckInterrupts
           Return v17
@@ -14935,9 +14971,11 @@ mod hir_opt_tests {
           v30:ObjectSubclass[class_exact:C] = GuardType v10, ObjectSubclass[class_exact:C] recompile
           v32:CShape = LoadField v30, :shape_id@0x1040
           v33:CShape[0x1041] = GuardBitEquals v32, CShape(0x1041) recompile
-          StoreField v30, :@foo@0x1042, v17
-          v35:CShape[0x1043] = Const CShape(0x1043)
-          StoreField v30, :shape_id@0x1040, v35
+          v34:CUInt64 = LoadField v30, :RBASIC_FLAGS@0x1042
+          v35:CUInt64 = GuardNoBitsSet v34, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v30, :@foo@0x1043, v17
+          v37:CShape[0x1044] = Const CShape(0x1044)
+          StoreField v30, :shape_id@0x1040, v37
           PatchPoint NoEPEscape(test)
           CheckInterrupts
           Return v17
@@ -15038,7 +15076,7 @@ mod hir_opt_tests {
           PatchPoint NoSingletonClass(C@0x1008)
           PatchPoint MethodRedefined(C@0x1008, initialize@0x1038, cme:0x1040)
           v53:CUInt64 = LoadField v48, :RBASIC_FLAGS@0x1068
-          v54:CUInt64 = GuardNoBitsSet v53, RUBY_FL_FREEZE=CUInt64(2048)
+          v54:CUInt64 = GuardNoBitsSet v53, RUBY_FL_FREEZE|RUBY_FL_WATCHED=CUInt64(3072)
           StoreField v48, :a@0x1069, v15
           StoreField v48, :b@0x106a, v17
           CheckInterrupts
@@ -15073,7 +15111,7 @@ mod hir_opt_tests {
           PatchPoint NoSingletonClass(C@0x1008)
           PatchPoint MethodRedefined(C@0x1008, initialize@0x1038, cme:0x1040)
           v50:CUInt64 = LoadField v45, :RBASIC_FLAGS@0x1068
-          v51:CUInt64 = GuardNoBitsSet v50, RUBY_FL_FREEZE=CUInt64(2048)
+          v51:CUInt64 = GuardNoBitsSet v50, RUBY_FL_FREEZE|RUBY_FL_WATCHED=CUInt64(3072)
           v52:NilClass = Const Value(nil)
           StoreField v45, :a@0x1069, v15
           StoreField v45, :b@0x106a, v52
@@ -15109,7 +15147,7 @@ mod hir_opt_tests {
           PatchPoint NoSingletonClass(C@0x1008)
           PatchPoint MethodRedefined(C@0x1008, initialize@0x1038, cme:0x1040)
           v47:CUInt64 = LoadField v42, :RBASIC_FLAGS@0x1068
-          v48:CUInt64 = GuardNoBitsSet v47, RUBY_FL_FREEZE=CUInt64(2048)
+          v48:CUInt64 = GuardNoBitsSet v47, RUBY_FL_FREEZE|RUBY_FL_WATCHED=CUInt64(3072)
           v49:NilClass = Const Value(nil)
           StoreField v42, :a@0x1069, v49
           StoreField v42, :b@0x106a, v49
@@ -15150,7 +15188,7 @@ mod hir_opt_tests {
           PatchPoint NoSingletonClass(C@0x1008)
           PatchPoint MethodRedefined(C@0x1008, initialize@0x1038, cme:0x1040)
           v55:CUInt64 = LoadField v50, :RBASIC_FLAGS@0x1068
-          v56:CUInt64 = GuardNoBitsSet v55, RUBY_FL_FREEZE=CUInt64(2048)
+          v56:CUInt64 = GuardNoBitsSet v55, RUBY_FL_FREEZE|RUBY_FL_WATCHED=CUInt64(3072)
           StoreField v50, :a@0x1069, v15
           StoreField v50, :b@0x106a, v17
           PatchPoint MethodRedefined(C@0x1008, b@0x106b, cme:0x1070)
@@ -15221,7 +15259,7 @@ mod hir_opt_tests {
           PatchPoint NoSingletonClass(C@0x1008)
           PatchPoint MethodRedefined(C@0x1008, initialize@0x1038, cme:0x1040)
           v50:CUInt64 = LoadField v45, :RBASIC_FLAGS@0x1068
-          v51:CUInt64 = GuardNoBitsSet v50, RUBY_FL_FREEZE=CUInt64(2048)
+          v51:CUInt64 = GuardNoBitsSet v50, RUBY_FL_FREEZE|RUBY_FL_WATCHED=CUInt64(3072)
           v52:NilClass = Const Value(nil)
           StoreField v45, :a@0x1069, v15
           StoreField v45, :b@0x106a, v52
@@ -15257,7 +15295,7 @@ mod hir_opt_tests {
           PatchPoint NoSingletonClass(C@0x1008)
           PatchPoint MethodRedefined(C@0x1008, initialize@0x1038, cme:0x1040)
           v50:CUInt64 = LoadField v45, :RBASIC_FLAGS@0x1068
-          v51:CUInt64 = GuardNoBitsSet v50, RUBY_FL_FREEZE=CUInt64(2048)
+          v51:CUInt64 = GuardNoBitsSet v50, RUBY_FL_FREEZE|RUBY_FL_WATCHED=CUInt64(3072)
           v52:NilClass = Const Value(nil)
           StoreField v45, :a@0x1069, v15
           StoreField v45, :b@0x106a, v52
@@ -15297,7 +15335,7 @@ mod hir_opt_tests {
           PatchPoint NoSingletonClass(C@0x1008)
           PatchPoint MethodRedefined(C@0x1008, initialize@0x1048, cme:0x1050)
           v51:CUInt64 = LoadField v46, :RBASIC_FLAGS@0x1078
-          v52:CUInt64 = GuardNoBitsSet v51, RUBY_FL_FREEZE=CUInt64(2048)
+          v52:CUInt64 = GuardNoBitsSet v51, RUBY_FL_FREEZE|RUBY_FL_WATCHED=CUInt64(3072)
           v53:NilClass = Const Value(nil)
           StoreField v46, :a@0x1079, v16
           WriteBarrier v46, v16
@@ -15335,7 +15373,7 @@ mod hir_opt_tests {
           PatchPoint NoSingletonClass(C@0x1008)
           PatchPoint MethodRedefined(C@0x1008, initialize@0x1048, cme:0x1050)
           v51:CUInt64 = LoadField v46, :RBASIC_FLAGS@0x1078
-          v52:CUInt64 = GuardNoBitsSet v51, RUBY_FL_FREEZE=CUInt64(2048)
+          v52:CUInt64 = GuardNoBitsSet v51, RUBY_FL_FREEZE|RUBY_FL_WATCHED=CUInt64(3072)
           v53:NilClass = Const Value(nil)
           StoreField v46, :a@0x1079, v16
           WriteBarrier v46, v16
@@ -15371,7 +15409,7 @@ mod hir_opt_tests {
           PatchPoint NoSingletonClass(C@0x1008)
           PatchPoint MethodRedefined(C@0x1008, initialize@0x1038, cme:0x1040)
           v47:CUInt64 = LoadField v42, :RBASIC_FLAGS@0x1068
-          v48:CUInt64 = GuardNoBitsSet v47, RUBY_FL_FREEZE=CUInt64(2048)
+          v48:CUInt64 = GuardNoBitsSet v47, RUBY_FL_FREEZE|RUBY_FL_WATCHED=CUInt64(3072)
           v49:NilClass = Const Value(nil)
           StoreField v42, :a@0x1069, v49
           StoreField v42, :b@0x106a, v49
@@ -15530,7 +15568,7 @@ mod hir_opt_tests {
           v78:RubyValue = LoadField v75, :VM_ENV_DATA_INDEX_SPECVAL@0x10b9
           v79:FalseClass = GuardBitEquals v78, Value(false) recompile
           v80:CUInt64 = LoadField v45, :RBASIC_FLAGS@0x10ba
-          v81:CUInt64 = GuardNoBitsSet v80, RUBY_FL_FREEZE=CUInt64(2048)
+          v81:CUInt64 = GuardNoBitsSet v80, RUBY_FL_FREEZE|RUBY_FL_WATCHED=CUInt64(3072)
           v82:NilClass = Const Value(nil)
           StoreField v45, :a@0x10bb, v15
           StoreField v45, :b@0x10bc, v61
@@ -15579,7 +15617,7 @@ mod hir_opt_tests {
           PushInlineFrame :reinit, v16 (0x1050), num_args=1
           PatchPoint MethodRedefined(#<Class:#<S>>@0x1018, initialize@0x1070, cme:0x1078)
           v51:CUInt64 = LoadField v16, :RBASIC_FLAGS@0x10a0
-          v52:CUInt64 = GuardNoBitsSet v51, RUBY_FL_FREEZE=CUInt64(2048)
+          v52:CUInt64 = GuardNoBitsSet v51, RUBY_FL_FREEZE|RUBY_FL_WATCHED=CUInt64(3072)
           v53:NilClass = Const Value(nil)
           StoreField v16, :a@0x10a1, v10
           WriteBarrier v16, v10
@@ -15722,7 +15760,7 @@ mod hir_opt_tests {
           PatchPoint MethodRedefined(C@0x1008, foo=@0x1010, cme:0x1018)
           v33:ObjectSubclass[class_exact:C] = GuardType v12, ObjectSubclass[class_exact:C] recompile
           v34:CUInt64 = LoadField v33, :RBASIC_FLAGS@0x1040
-          v35:CUInt64 = GuardNoBitsSet v34, RUBY_FL_FREEZE=CUInt64(2048)
+          v35:CUInt64 = GuardNoBitsSet v34, RUBY_FL_FREEZE|RUBY_FL_WATCHED=CUInt64(3072)
           StoreField v33, :foo=@0x1041, v13
           WriteBarrier v33, v13
           PatchPoint NoEPEscape(test)
@@ -15760,7 +15798,7 @@ mod hir_opt_tests {
           PatchPoint MethodRedefined(C@0x1008, foo=@0x1010, cme:0x1018)
           v33:ObjectSubclass[class_exact:C] = GuardType v12, ObjectSubclass[class_exact:C] recompile
           v34:CUInt64 = LoadField v33, :RBASIC_FLAGS@0x1040
-          v35:CUInt64 = GuardNoBitsSet v34, RUBY_FL_FREEZE=CUInt64(2048)
+          v35:CUInt64 = GuardNoBitsSet v34, RUBY_FL_FREEZE|RUBY_FL_WATCHED=CUInt64(3072)
           v36:CPtr = LoadField v33, :as_heap@0x1041
           StoreField v36, :foo=@0x1042, v13
           WriteBarrier v33, v13
@@ -16678,7 +16716,7 @@ mod hir_opt_tests {
           PatchPoint MethodRedefined(Array@0x1008, []=@0x1010, cme:0x1018)
           v35:ArrayExact = GuardType v10, ArrayExact recompile
           v36:CUInt64 = LoadField v35, :RBASIC_FLAGS@0x1040
-          v37:CUInt64 = GuardNoBitsSet v36, RUBY_FL_FREEZE=CUInt64(2048)
+          v37:CUInt64 = GuardNoBitsSet v36, RUBY_FL_FREEZE|RUBY_FL_WATCHED=CUInt64(3072)
           v40:CInt64[1] = Const CInt64(1)
           ArrayStore v35, v40, v19
           PatchPoint NoEPEscape(test)
@@ -16718,7 +16756,7 @@ mod hir_opt_tests {
           v39:ArrayExact = GuardType v14, ArrayExact recompile
           v40:Fixnum = GuardType v15, Fixnum recompile
           v41:CUInt64 = LoadField v39, :RBASIC_FLAGS@0x1040
-          v42:CUInt64 = GuardNoBitsSet v41, RUBY_FL_FREEZE=CUInt64(2048)
+          v42:CUInt64 = GuardNoBitsSet v41, RUBY_FL_FREEZE|RUBY_FL_WATCHED=CUInt64(3072)
           v43:CInt64 = UnboxFixnum v40
           ArrayStore v39, v43, v16
           PatchPoint NoEPEscape(test)
@@ -16792,7 +16830,7 @@ mod hir_opt_tests {
           PatchPoint MethodRedefined(Array@0x1008, <<@0x1010, cme:0x1018)
           v29:ArrayExact = GuardType v10, ArrayExact recompile
           v30:CUInt64 = LoadField v29, :RBASIC_FLAGS@0x1040
-          v31:CUInt64 = GuardNoBitsSet v30, RUBY_FL_FREEZE=CUInt64(2048)
+          v31:CUInt64 = GuardNoBitsSet v30, RUBY_FL_FREEZE|RUBY_FL_WATCHED=CUInt64(3072)
           ArrayPush v29, v15
           PatchPoint NoEPEscape(test)
           CheckInterrupts
@@ -16827,7 +16865,7 @@ mod hir_opt_tests {
           PatchPoint MethodRedefined(Array@0x1008, push@0x1010, cme:0x1018)
           v28:ArrayExact = GuardType v10, ArrayExact recompile
           v29:CUInt64 = LoadField v28, :RBASIC_FLAGS@0x1040
-          v30:CUInt64 = GuardNoBitsSet v29, RUBY_FL_FREEZE=CUInt64(2048)
+          v30:CUInt64 = GuardNoBitsSet v29, RUBY_FL_FREEZE|RUBY_FL_WATCHED=CUInt64(3072)
           ArrayPush v28, v15
           PatchPoint NoEPEscape(test)
           CheckInterrupts
@@ -16901,7 +16939,7 @@ mod hir_opt_tests {
           v29:FalseClass = GuardBitEquals v28, Value(false) recompile
           v30:Array = GuardType v9, Array recompile
           v31:CUInt64 = LoadField v30, :RBASIC_FLAGS@0x1051
-          v32:CUInt64 = GuardNoBitsSet v31, RUBY_FL_FREEZE=CUInt64(2048)
+          v32:CUInt64 = GuardNoBitsSet v31, RUBY_FL_FREEZE|RUBY_FL_WATCHED=CUInt64(3072)
           ArrayPush v30, v10
           PatchPoint NoEPEscape(<<)
           CheckInterrupts
@@ -16937,7 +16975,7 @@ mod hir_opt_tests {
           v22:FalseClass = GuardBitEquals v21, Value(false) recompile
           v23:Array = GuardType v6, Array recompile
           v24:CUInt64 = LoadField v23, :RBASIC_FLAGS@0x1049
-          v25:CUInt64 = GuardNoBitsSet v24, RUBY_FL_FREEZE=CUInt64(2048)
+          v25:CUInt64 = GuardNoBitsSet v24, RUBY_FL_FREEZE|RUBY_FL_WATCHED=CUInt64(3072)
           v27:CUInt64 = GuardNoBitsSet v25, RUBY_ELTS_SHARED=CUInt64(4096)
           v28:BasicObject = ArrayPop v23
           CheckInterrupts
@@ -17868,7 +17906,7 @@ mod hir_opt_tests {
           v41:CInt64[0] = Const CInt64(0)
           v42:CInt64 = GuardGreaterEq v40, v41
           v43:CUInt64 = LoadField v34, :RBASIC_FLAGS@0x1041
-          v44:CUInt64 = GuardNoBitsSet v43, STR_DEPENDANT_MASK=CUInt64(1074288640)
+          v44:CUInt64 = GuardNoBitsSet v43, STR_DEPENDANT_MASK=CUInt64(1074289664)
           v45:Fixnum = StringSetbyteFixnum v34, v35, v36
           PatchPoint NoEPEscape(test)
           CheckInterrupts
@@ -17916,7 +17954,7 @@ mod hir_opt_tests {
           v41:CInt64[0] = Const CInt64(0)
           v42:CInt64 = GuardGreaterEq v40, v41
           v43:CUInt64 = LoadField v34, :RBASIC_FLAGS@0x1041
-          v44:CUInt64 = GuardNoBitsSet v43, STR_DEPENDANT_MASK=CUInt64(1074288640)
+          v44:CUInt64 = GuardNoBitsSet v43, STR_DEPENDANT_MASK=CUInt64(1074289664)
           v45:Fixnum = StringSetbyteFixnum v34, v35, v36
           PatchPoint NoEPEscape(test)
           CheckInterrupts
@@ -23769,7 +23807,7 @@ mod hir_opt_tests {
          StoreField v11, :formatted@0x1004, v17
          Jump bb3(v9, v10, v13, v15)
        bb3(v20:BasicObject, v21:BasicObject, v22:BasicObject, v23:BasicObject):
-         v87:NilClass = Const Value(nil)
+         v91:NilClass = Const Value(nil)
          v28:CPtr = GetEP 0
          v29:BasicObject = LoadField v28, :formatted@0x1004
          v31:Truthy = RefineType v29, Truthy
@@ -23789,27 +23827,31 @@ mod hir_opt_tests {
          v54:CBool = IsBitEqual v52, v53
          CondBranch v54, bb7(), bb8()
        bb7():
-         StoreField v51, :@formatted@0x1007, v49
+         v56:CUInt64 = LoadField v51, :RBASIC_FLAGS@0x1007
+         v57:CUInt64 = GuardNoBitsSet v56, RUBY_FL_WATCHED=CUInt64(1024)
+         StoreField v51, :@formatted@0x1008, v49
          WriteBarrier v51, v49
          Jump bb6()
        bb8():
-         v59:CShape[0x1008] = GuardBitEquals v52, CShape(0x1008) recompile
-         StoreField v51, :@formatted@0x1007, v49
+         v61:CShape[0x1009] = GuardBitEquals v52, CShape(0x1009) recompile
+         v63:CUInt64 = LoadField v51, :RBASIC_FLAGS@0x1007
+         v64:CUInt64 = GuardNoBitsSet v63, RUBY_FL_WATCHED=CUInt64(1024)
+         StoreField v51, :@formatted@0x1008, v49
          WriteBarrier v51, v49
-         v63:CShape[0x1006] = Const CShape(0x1006)
-         StoreField v51, :shape_id@0x1005, v63
+         v67:CShape[0x1006] = Const CShape(0x1006)
+         StoreField v51, :shape_id@0x1005, v67
          Jump bb6()
        bb6():
-         v69:ClassSubclass[VMFrozenCore] = Const Value(VALUE(0x1010))
+         v73:ClassSubclass[VMFrozenCore] = Const Value(VALUE(0x1010))
          PatchPoint MethodRedefined(#<Class:RubyVM::FrozenCore>@0x1018, lambda@0x1020, cme:0x1028)
-         v86:BasicObject = CCallWithFrame v69, :RubyVM::FrozenCore.lambda@0x1050, block=0x1058
-         v73:CPtr = GetEP 0
-         v74:BasicObject = LoadField v73, :a@0x1001
-         v75:BasicObject = LoadField v73, :_b@0x1002
-         v76:BasicObject = LoadField v73, :_c@0x1003
-         v77:BasicObject = LoadField v73, :formatted@0x1004
+         v90:BasicObject = CCallWithFrame v73, :RubyVM::FrozenCore.lambda@0x1050, block=0x1058
+         v77:CPtr = GetEP 0
+         v78:BasicObject = LoadField v77, :a@0x1001
+         v79:BasicObject = LoadField v77, :_b@0x1002
+         v80:BasicObject = LoadField v77, :_c@0x1003
+         v81:BasicObject = LoadField v77, :formatted@0x1004
          CheckInterrupts
-         Return v86
+         Return v90
        ");
     }
 
@@ -25371,10 +25413,12 @@ mod hir_opt_tests {
           v29:FalseClass = GuardBitEquals v28, Value(false) recompile
           v31:CShape = LoadField v9, :shape_id@0x1051
           v32:CShape[0x1052] = GuardBitEquals v31, CShape(0x1052)
-          StoreField v9, :@foo@0x1053, v10
+          v33:CUInt64 = LoadField v9, :RBASIC_FLAGS@0x1053
+          v34:CUInt64 = GuardNoBitsSet v33, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v9, :@foo@0x1054, v10
           WriteBarrier v9, v10
-          v35:CShape[0x1054] = Const CShape(0x1054)
-          StoreField v9, :shape_id@0x1051, v35
+          v37:CShape[0x1055] = Const CShape(0x1055)
+          StoreField v9, :shape_id@0x1051, v37
           PatchPoint NoEPEscape(foo=)
           CheckInterrupts
           Return v10
@@ -26715,14 +26759,18 @@ mod hir_opt_tests {
           v5:HeapBasicObject = LoadArg :self@0
           Jump bb3(v5)
         bb3(v8:HeapBasicObject):
-          v45:NilClass = Const Value(nil)
+          v49:NilClass = Const Value(nil)
           v13:Fixnum[1] = Const Value(1)
           v19:CShape = LoadField v8, :shape_id@0x1000
           v20:CShape[0x1001] = GuardBitEquals v19, CShape(0x1001) recompile
-          StoreField v8, :@a@0x1002, v13
-          v23:CShape[0x1003] = Const CShape(0x1003)
-          StoreField v8, :shape_id@0x1000, v23
+          v21:CUInt64 = LoadField v8, :RBASIC_FLAGS@0x1002
+          v22:CUInt64 = GuardNoBitsSet v21, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v8, :@a@0x1003, v13
+          v25:CShape[0x1004] = Const CShape(0x1004)
+          StoreField v8, :shape_id@0x1000, v25
           PatchPoint NoEPEscape(initialize)
+          v37:CUInt64 = LoadField v8, :RBASIC_FLAGS@0x1002
+          v38:CUInt64 = GuardNoBitsSet v37, RUBY_FL_WATCHED=CUInt64(1024)
           CheckInterrupts
           Return v13
         ");
@@ -26754,18 +26802,22 @@ mod hir_opt_tests {
           v6:HeapBasicObject = LoadArg :self@0
           Jump bb3(v6)
         bb3(v10:HeapBasicObject):
-          v64:NilClass = Const Value(nil)
-          v63:NilClass = Const Value(nil)
+          v68:NilClass = Const Value(nil)
+          v67:NilClass = Const Value(nil)
           v16:Fixnum[1] = Const Value(1)
           v22:CShape = LoadField v10, :shape_id@0x1000
           v23:CShape[0x1001] = GuardBitEquals v22, CShape(0x1001) recompile
-          StoreField v10, :@a@0x1002, v16
-          v26:CShape[0x1003] = Const CShape(0x1003)
-          StoreField v10, :shape_id@0x1000, v26
+          v24:CUInt64 = LoadField v10, :RBASIC_FLAGS@0x1002
+          v25:CUInt64 = GuardNoBitsSet v24, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v10, :@a@0x1003, v16
+          v28:CShape[0x1004] = Const CShape(0x1004)
+          StoreField v10, :shape_id@0x1000, v28
           PatchPoint NoEPEscape(initialize)
-          v33:Fixnum[5] = Const Value(5)
+          v35:Fixnum[5] = Const Value(5)
           PatchPoint MethodRedefined(Integer@0x1008, +@0x1010, cme:0x1018)
-          v65:Fixnum[6] = Const Value(6)
+          v69:Fixnum[6] = Const Value(6)
+          v51:CUInt64 = LoadField v10, :RBASIC_FLAGS@0x1002
+          v52:CUInt64 = GuardNoBitsSet v51, RUBY_FL_WATCHED=CUInt64(1024)
           CheckInterrupts
           Return v16
         ");
@@ -26796,14 +26848,20 @@ mod hir_opt_tests {
           v5:HeapBasicObject = LoadArg :self@0
           Jump bb3(v5)
         bb3(v8:HeapBasicObject):
-          v56:NilClass = Const Value(nil)
+          v62:NilClass = Const Value(nil)
           v13:Fixnum[1] = Const Value(1)
           v19:CShape = LoadField v8, :shape_id@0x1000
           v20:CShape[0x1001] = GuardBitEquals v19, CShape(0x1001) recompile
-          StoreField v8, :@a@0x1002, v13
-          v23:CShape[0x1003] = Const CShape(0x1003)
-          StoreField v8, :shape_id@0x1000, v23
+          v21:CUInt64 = LoadField v8, :RBASIC_FLAGS@0x1002
+          v22:CUInt64 = GuardNoBitsSet v21, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v8, :@a@0x1003, v13
+          v25:CShape[0x1004] = Const CShape(0x1004)
+          StoreField v8, :shape_id@0x1000, v25
           PatchPoint NoEPEscape(initialize)
+          v36:CUInt64 = LoadField v8, :RBASIC_FLAGS@0x1002
+          v37:CUInt64 = GuardNoBitsSet v36, RUBY_FL_WATCHED=CUInt64(1024)
+          v50:CUInt64 = LoadField v8, :RBASIC_FLAGS@0x1002
+          v51:CUInt64 = GuardNoBitsSet v50, RUBY_FL_WATCHED=CUInt64(1024)
           CheckInterrupts
           Return v13
         ");
@@ -27264,15 +27322,15 @@ mod hir_opt_tests {
           v5:HeapBasicObject = LoadArg :self@0
           Jump bb3(v5)
         bb3(v8:HeapBasicObject):
-          v95:NilClass = Const Value(nil)
+          v97:NilClass = Const Value(nil)
           v13:Fixnum[0] = Const Value(0)
           Jump bb6(v8, v13)
         bb6(v18:HeapBasicObject, v19:Fixnum):
           v23:Fixnum[10] = Const Value(10)
           PatchPoint MethodRedefined(Integer@0x1000, <@0x1008, cme:0x1010)
-          v90:BoolExact = FixnumLt v19, v23
+          v92:BoolExact = FixnumLt v19, v23
           CheckInterrupts
-          CondBranchTest v90, bb4(), bb7()
+          CondBranchTest v92, bb4(), bb7()
         bb4():
           v44:CShape = LoadField v18, :shape_id@0x1038
           v46:CShape[0x1039] = Const CShape(0x1039)
@@ -27291,16 +27349,18 @@ mod hir_opt_tests {
         bb12():
           v64:CShape = LoadField v18, :shape_id@0x1038
           v65:CShape[0x103b] = GuardBitEquals v64, CShape(0x103b) recompile
+          v66:CUInt64 = LoadField v18, :RBASIC_FLAGS@0x103c
+          v67:CUInt64 = GuardNoBitsSet v66, RUBY_FL_WATCHED=CUInt64(1024)
           StoreField v18, :@levar@0x103a, v19
-          v68:CShape[0x1039] = Const CShape(0x1039)
-          StoreField v18, :shape_id@0x1038, v68
+          v70:CShape[0x1039] = Const CShape(0x1039)
+          StoreField v18, :shape_id@0x1038, v70
           PatchPoint NoEPEscape(set_value_loop)
           Jump bb5(v18)
-        bb5(v74:HeapBasicObject):
-          v80:Fixnum[1] = Const Value(1)
-          PatchPoint MethodRedefined(Integer@0x1000, +@0x103c, cme:0x1040)
-          v94:Fixnum = FixnumAdd v19, v80
-          Jump bb6(v74, v94)
+        bb5(v76:HeapBasicObject):
+          v82:Fixnum[1] = Const Value(1)
+          PatchPoint MethodRedefined(Integer@0x1000, +@0x103d, cme:0x1040)
+          v96:Fixnum = FixnumAdd v19, v82
+          Jump bb6(v76, v96)
         bb7():
           v33:NilClass = Const Value(nil)
           CheckInterrupts
@@ -28204,47 +28264,53 @@ mod hir_opt_tests {
           v8:BasicObject = LoadArg :x@1
           Jump bb3(v7, v8)
         bb3(v11:HeapBasicObject, v12:BasicObject):
-          v74:NilClass = Const Value(nil)
+          v80:NilClass = Const Value(nil)
           v17:Fixnum[1] = Const Value(1)
           v20:CShape = LoadField v11, :shape_id@0x1001
           v21:CShape[0x1002] = Const CShape(0x1002)
           v22:CBool = IsBitEqual v20, v21
           CondBranch v22, bb5(), bb6()
         bb5():
-          StoreField v11, :@a@0x1003, v17
+          v24:CUInt64 = LoadField v11, :RBASIC_FLAGS@0x1003
+          v25:CUInt64 = GuardNoBitsSet v24, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v11, :@a@0x1004, v17
           Jump bb4()
         bb6():
-          v27:CShape[0x1004] = Const CShape(0x1004)
-          v28:CBool = IsBitEqual v20, v27
-          CondBranch v28, bb7(), bb8()
+          v29:CShape[0x1005] = Const CShape(0x1005)
+          v30:CBool = IsBitEqual v20, v29
+          CondBranch v30, bb7(), bb8()
         bb7():
-          StoreField v11, :@a@0x1003, v17
-          v34:CShape[0x1002] = Const CShape(0x1002)
-          StoreField v11, :shape_id@0x1001, v34
+          v34:CUInt64 = LoadField v11, :RBASIC_FLAGS@0x1003
+          v35:CUInt64 = GuardNoBitsSet v34, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v11, :@a@0x1004, v17
+          v38:CShape[0x1002] = Const CShape(0x1002)
+          StoreField v11, :shape_id@0x1001, v38
           Jump bb4()
         bb8():
           SetIvar v11, :@a, v17
           Jump bb4()
         bb4():
           PatchPoint NoEPEscape(f)
-          v43:Fixnum[1] = Const Value(1)
+          v47:Fixnum[1] = Const Value(1)
           PatchPoint MethodRedefined(Integer@0x1008, +@0x1010, cme:0x1018)
-          v72:Fixnum = GuardType v12, Fixnum recompile
-          v73:Fixnum = FixnumAdd v72, v43
-          v53:CShape = LoadField v11, :shape_id@0x1001
-          v54:CShape[0x1002] = Const CShape(0x1002)
-          v55:CBool = IsBitEqual v53, v54
-          CondBranch v55, bb10(), bb11()
+          v78:Fixnum = GuardType v12, Fixnum recompile
+          v79:Fixnum = FixnumAdd v78, v47
+          v57:CShape = LoadField v11, :shape_id@0x1001
+          v58:CShape[0x1002] = Const CShape(0x1002)
+          v59:CBool = IsBitEqual v57, v58
+          CondBranch v59, bb10(), bb11()
         bb10():
-          StoreField v11, :@a@0x1003, v73
+          v63:CUInt64 = LoadField v11, :RBASIC_FLAGS@0x1003
+          v64:CUInt64 = GuardNoBitsSet v63, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v11, :@a@0x1004, v79
           Jump bb9()
         bb11():
-          SetIvar v11, :@a, v73
+          SetIvar v11, :@a, v79
           Jump bb9()
         bb9():
           PatchPoint NoEPEscape(f)
           CheckInterrupts
-          Return v73
+          Return v79
 
         fn f@<compiled>:4:
         bb1():
@@ -28259,64 +28325,70 @@ mod hir_opt_tests {
           v8:BasicObject = LoadArg :x@1
           Jump bb3(v7, v8)
         bb3(v11:HeapBasicObject, v12:BasicObject):
-          v94:NilClass = Const Value(nil)
+          v100:NilClass = Const Value(nil)
           v17:Fixnum[1] = Const Value(1)
           v20:CShape = LoadField v11, :shape_id@0x1001
           v21:CShape[0x1002] = Const CShape(0x1002)
           v22:CBool = IsBitEqual v20, v21
           CondBranch v22, bb5(), bb6()
         bb5():
-          StoreField v11, :@a@0x1003, v17
+          v24:CUInt64 = LoadField v11, :RBASIC_FLAGS@0x1003
+          v25:CUInt64 = GuardNoBitsSet v24, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v11, :@a@0x1004, v17
           Jump bb4()
         bb6():
-          v27:CShape[0x1004] = Const CShape(0x1004)
-          v28:CBool = IsBitEqual v20, v27
-          CondBranch v28, bb7(), bb8()
+          v29:CShape[0x1005] = Const CShape(0x1005)
+          v30:CBool = IsBitEqual v20, v29
+          CondBranch v30, bb7(), bb8()
         bb7():
-          StoreField v11, :@a@0x1003, v17
-          v34:CShape[0x1002] = Const CShape(0x1002)
-          StoreField v11, :shape_id@0x1001, v34
+          v34:CUInt64 = LoadField v11, :RBASIC_FLAGS@0x1003
+          v35:CUInt64 = GuardNoBitsSet v34, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v11, :@a@0x1004, v17
+          v38:CShape[0x1002] = Const CShape(0x1002)
+          StoreField v11, :shape_id@0x1001, v38
           Jump bb4()
         bb8():
           SetIvar v11, :@a, v17
           Jump bb4()
         bb4():
           PatchPoint NoEPEscape(f)
-          v43:Fixnum[1] = Const Value(1)
+          v47:Fixnum[1] = Const Value(1)
           CondBranchHasType v12, Fixnum, bb11(), bb12()
         bb11():
-          v49:Fixnum = RefineType v12, Fixnum
+          v53:Fixnum = RefineType v12, Fixnum
           PatchPoint MethodRedefined(Integer@0x1008, +@0x1010, cme:0x1018)
-          v85:Fixnum = FixnumAdd v49, v43
-          Jump bb9(v85)
+          v91:Fixnum = FixnumAdd v53, v47
+          Jump bb9(v91)
         bb12():
           CondBranchHasType v12, Flonum, bb13(), bb10()
         bb13():
-          v54:Flonum = RefineType v12, Flonum
+          v58:Flonum = RefineType v12, Flonum
           PatchPoint MethodRedefined(Float@0x1040, +@0x1010, cme:0x1048)
-          v89:Float = FloatAdd v54, v43
-          Jump bb9(v89)
+          v95:Float = FloatAdd v58, v47
+          Jump bb9(v95)
         bb10():
           PatchPoint MethodRedefined(Integer@0x1008, +@0x1010, cme:0x1018)
-          v92:Fixnum = GuardType v12, Fixnum recompile
-          v93:Fixnum = FixnumAdd v92, v43
-          Jump bb9(v93)
-        bb9(v46:Float|Fixnum):
-          v65:CShape = LoadField v11, :shape_id@0x1001
-          v66:CShape[0x1002] = Const CShape(0x1002)
-          v67:CBool = IsBitEqual v65, v66
-          CondBranch v67, bb15(), bb16()
+          v98:Fixnum = GuardType v12, Fixnum recompile
+          v99:Fixnum = FixnumAdd v98, v47
+          Jump bb9(v99)
+        bb9(v50:Float|Fixnum):
+          v69:CShape = LoadField v11, :shape_id@0x1001
+          v70:CShape[0x1002] = Const CShape(0x1002)
+          v71:CBool = IsBitEqual v69, v70
+          CondBranch v71, bb15(), bb16()
         bb15():
-          StoreField v11, :@a@0x1003, v46
-          WriteBarrier v11, v46
+          v75:CUInt64 = LoadField v11, :RBASIC_FLAGS@0x1003
+          v76:CUInt64 = GuardNoBitsSet v75, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v11, :@a@0x1004, v50
+          WriteBarrier v11, v50
           Jump bb14()
         bb16():
-          SetIvar v11, :@a, v46
+          SetIvar v11, :@a, v50
           Jump bb14()
         bb14():
           PatchPoint NoEPEscape(f)
           CheckInterrupts
-          Return v46
+          Return v50
         ");
     }
 
@@ -29929,13 +30001,16 @@ mod hir_opt_tests {
           PushInlineFrame :initialize, v85 (0x1068), num_args=2
           v116:CShape = LoadField v85, :shape_id@0x1088
           v117:CShape[0x1089] = GuardBitEquals v116, CShape(0x1089) recompile
-          StoreField v85, :@x@0x108a, v15
-          v120:CShape[0x108b] = Const CShape(0x108b)
-          StoreField v85, :shape_id@0x1088, v120
+          v118:CUInt64 = LoadField v85, :RBASIC_FLAGS@0x108a
+          v119:CUInt64 = GuardNoBitsSet v118, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v85, :@x@0x108b, v15
+          v122:CShape[0x108c] = Const CShape(0x108c)
+          StoreField v85, :shape_id@0x1088, v122
           PatchPoint NoEPEscape(initialize)
-          StoreField v85, :@y@0x108c, v17
-          v134:CShape[0x108d] = Const CShape(0x108d)
-          StoreField v85, :shape_id@0x1088, v134
+          v135:CUInt64 = GuardNoBitsSet v119, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v85, :@y@0x108d, v17
+          v138:CShape[0x108e] = Const CShape(0x108e)
+          StoreField v85, :shape_id@0x1088, v138
           PopInlineFrame
           v42:NilClass = Const Value(nil)
           v45:ClassSubclass[Point@0x1008] = Const Value(VALUE(0x1008))
@@ -29943,46 +30018,49 @@ mod hir_opt_tests {
           v49:Fixnum[2] = Const Value(2)
           v95:ObjectSubclass[class_exact:Point] = ObjectAllocClass Point:VALUE(0x1008)
           PushInlineFrame :initialize, v95 (0x1068), num_args=2
-          v155:CShape = LoadField v95, :shape_id@0x1088
-          v156:CShape[0x1089] = GuardBitEquals v155, CShape(0x1089) recompile
-          StoreField v95, :@x@0x108a, v47
-          v159:CShape[0x108b] = Const CShape(0x108b)
-          StoreField v95, :shape_id@0x1088, v159
-          StoreField v95, :@y@0x108c, v49
-          v173:CShape[0x108d] = Const CShape(0x108d)
-          StoreField v95, :shape_id@0x1088, v173
+          v159:CShape = LoadField v95, :shape_id@0x1088
+          v160:CShape[0x1089] = GuardBitEquals v159, CShape(0x1089) recompile
+          v161:CUInt64 = LoadField v95, :RBASIC_FLAGS@0x108a
+          v162:CUInt64 = GuardNoBitsSet v161, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v95, :@x@0x108b, v47
+          v165:CShape[0x108c] = Const CShape(0x108c)
+          StoreField v95, :shape_id@0x1088, v165
+          v178:CUInt64 = GuardNoBitsSet v162, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v95, :@y@0x108d, v49
+          v181:CShape[0x108e] = Const CShape(0x108e)
+          StoreField v95, :shape_id@0x1088, v181
           PopInlineFrame
-          PatchPoint MethodRedefined(Point@0x1008, ==@0x108e, cme:0x1090)
+          PatchPoint MethodRedefined(Point@0x1008, ==@0x108f, cme:0x1090)
           PushInlineFrame :==, v85 (0x10b8), num_args=1
-          v192:CShape = LoadField v85, :shape_id@0x1088
-          v193:CShape[0x108d] = GuardBitEquals v192, CShape(0x108d) recompile
-          v194:BasicObject = LoadField v85, :@x@0x108a
+          v200:CShape = LoadField v85, :shape_id@0x1088
+          v201:CShape[0x108e] = GuardBitEquals v200, CShape(0x108e) recompile
+          v202:BasicObject = LoadField v85, :@x@0x108b
           PatchPoint NoEPEscape(==)
           PatchPoint MethodRedefined(Point@0x1008, x@0x10d8, cme:0x10e0)
-          PatchPoint MethodRedefined(Integer@0x1108, ==@0x108e, cme:0x1110)
-          v251:Fixnum = GuardType v194, Fixnum recompile
-          v253:BoolExact = FixnumEq v251, v47
-          v207:FalseClass = RefineType v253, Falsy
-          CondBranchTest v253, bb19(), bb18(v207)
+          PatchPoint MethodRedefined(Integer@0x1108, ==@0x108f, cme:0x1110)
+          v259:Fixnum = GuardType v202, Fixnum recompile
+          v261:BoolExact = FixnumEq v259, v47
+          v215:FalseClass = RefineType v261, Falsy
+          CondBranchTest v261, bb19(), bb18(v215)
         bb19():
-          v213:CShape = LoadField v85, :shape_id@0x1088
-          v214:CShape[0x108d] = GuardBitEquals v213, CShape(0x108d) recompile
-          v215:BasicObject = LoadField v85, :@y@0x108c
+          v221:CShape = LoadField v85, :shape_id@0x1088
+          v222:CShape[0x108e] = GuardBitEquals v221, CShape(0x108e) recompile
+          v223:BasicObject = LoadField v85, :@y@0x108d
           PatchPoint NoEPEscape(==)
           PatchPoint NoSingletonClass(Point@0x1008)
           PatchPoint MethodRedefined(Point@0x1008, y@0x1138, cme:0x1140)
-          v258:CShape = LoadField v95, :shape_id@0x1088
-          v259:CShape[0x108d] = GuardBitEquals v258, CShape(0x108d) recompile
-          v260:BasicObject = LoadField v95, :@y@0x108c
-          PatchPoint MethodRedefined(Integer@0x1108, ==@0x108e, cme:0x1110)
-          v263:Fixnum = GuardType v215, Fixnum recompile
-          v264:Fixnum = GuardType v260, Fixnum recompile
-          v265:BoolExact = FixnumEq v263, v264
-          Jump bb18(v265)
-        bb18(v229:BoolExact):
+          v266:CShape = LoadField v95, :shape_id@0x1088
+          v267:CShape[0x108e] = GuardBitEquals v266, CShape(0x108e) recompile
+          v268:BasicObject = LoadField v95, :@y@0x108d
+          PatchPoint MethodRedefined(Integer@0x1108, ==@0x108f, cme:0x1110)
+          v271:Fixnum = GuardType v223, Fixnum recompile
+          v272:Fixnum = GuardType v268, Fixnum recompile
+          v273:BoolExact = FixnumEq v271, v272
+          Jump bb18(v273)
+        bb18(v237:BoolExact):
           PopInlineFrame
           CheckInterrupts
-          Return v229
+          Return v237
         ");
     }
 
@@ -30109,25 +30187,27 @@ mod hir_opt_tests {
           v14:BasicObject = LoadField v13, :@hclk@0x1003
           v16:Fixnum[1] = Const Value(1)
           PatchPoint MethodRedefined(Integer@0x1008, +@0x1010, cme:0x1018)
-          v66:Fixnum = GuardType v14, Fixnum recompile
-          v67:Fixnum = FixnumAdd v66, v16
-          StoreField v13, :@hclk@0x1003, v67
-          v34:BasicObject = LoadField v13, :@hclk_target@0x1040
-          PatchPoint MethodRedefined(Integer@0x1008, <=@0x1041, cme:0x1048)
-          v70:Fixnum = GuardType v34, Fixnum recompile
-          v72:BoolExact = FixnumLe v70, v67
-          CondBranchTest v72, bb5(), bb4()
+          v68:Fixnum = GuardType v14, Fixnum recompile
+          v69:Fixnum = FixnumAdd v68, v16
+          v24:CUInt64 = LoadField v6, :RBASIC_FLAGS@0x1040
+          v25:CUInt64 = GuardNoBitsSet v24, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v13, :@hclk@0x1003, v69
+          v36:BasicObject = LoadField v13, :@hclk_target@0x1041
+          PatchPoint MethodRedefined(Integer@0x1008, <=@0x1042, cme:0x1048)
+          v72:Fixnum = GuardType v36, Fixnum recompile
+          v74:BoolExact = FixnumLe v72, v69
+          CondBranchTest v74, bb5(), bb4()
         bb5():
           PatchPoint NoSingletonClass(C@0x1070)
           PatchPoint MethodRedefined(C@0x1070, foo@0x1078, cme:0x1080)
-          v75:ObjectSubclass[class_exact:C] = GuardType v6, ObjectSubclass[class_exact:C] recompile
-          v76:Fixnum[4] = Const Value(4)
+          v77:ObjectSubclass[class_exact:C] = GuardType v6, ObjectSubclass[class_exact:C] recompile
+          v78:Fixnum[4] = Const Value(4)
           CheckInterrupts
-          Return v76
+          Return v78
         bb4():
-          v58:NilClass = Const Value(nil)
+          v60:NilClass = Const Value(nil)
           CheckInterrupts
-          Return v58
+          Return v60
         ");
     }
 
@@ -30820,7 +30900,7 @@ mod hir_opt_tests {
           PatchPoint MethodRedefined(Array@0x1008, []=@0x1010, cme:0x1018)
           v47:ArrayExact = GuardType v10, ArrayExact recompile
           v48:CUInt64 = LoadField v47, :RBASIC_FLAGS@0x1040
-          v49:CUInt64 = GuardNoBitsSet v48, RUBY_FL_FREEZE=CUInt64(2048)
+          v49:CUInt64 = GuardNoBitsSet v48, RUBY_FL_FREEZE|RUBY_FL_WATCHED=CUInt64(3072)
           v60:CInt64[0] = Const CInt64(0)
           ArrayStore v47, v60, v17
           PatchPoint NoEPEscape(test)
@@ -30829,7 +30909,7 @@ mod hir_opt_tests {
           PatchPoint NoSingletonClass(Array@0x1008)
           PatchPoint MethodRedefined(Array@0x1008, []=@0x1010, cme:0x1018)
           v56:CUInt64 = LoadField v47, :RBASIC_FLAGS@0x1040
-          v57:CUInt64 = GuardNoBitsSet v56, RUBY_FL_FREEZE=CUInt64(2048)
+          v57:CUInt64 = GuardNoBitsSet v56, RUBY_FL_FREEZE|RUBY_FL_WATCHED=CUInt64(3072)
           v61:CInt64[1] = Const CInt64(1)
           ArrayStore v47, v61, v31
           PatchPoint NoEPEscape(test)
@@ -30880,7 +30960,7 @@ mod hir_opt_tests {
           v78:Fixnum = FixnumAdd v77, v28
           PatchPoint MethodRedefined(Array@0x1008, []=@0x1078, cme:0x1080)
           v84:CUInt64 = LoadField v69, :RBASIC_FLAGS@0x10a8
-          v85:CUInt64 = GuardNoBitsSet v84, RUBY_FL_FREEZE=CUInt64(2048)
+          v85:CUInt64 = GuardNoBitsSet v84, RUBY_FL_FREEZE|RUBY_FL_WATCHED=CUInt64(3072)
           v86:CInt64 = UnboxFixnum v70
           ArrayStore v69, v86, v78
           PatchPoint NoEPEscape(test)
@@ -30898,7 +30978,7 @@ mod hir_opt_tests {
           v100:Fixnum = FixnumAdd v99, v50
           PatchPoint MethodRedefined(Array@0x1008, []=@0x1078, cme:0x1080)
           v106:CUInt64 = LoadField v69, :RBASIC_FLAGS@0x10a8
-          v107:CUInt64 = GuardNoBitsSet v106, RUBY_FL_FREEZE=CUInt64(2048)
+          v107:CUInt64 = GuardNoBitsSet v106, RUBY_FL_FREEZE|RUBY_FL_WATCHED=CUInt64(3072)
           v108:CInt64 = UnboxFixnum v92
           ArrayStore v69, v108, v100
           PatchPoint NoEPEscape(test)
@@ -30939,7 +31019,7 @@ mod hir_opt_tests {
           PatchPoint MethodRedefined(Array@0x1008, []=@0x1010, cme:0x1018)
           v51:ArrayExact = GuardType v14, ArrayExact recompile
           v52:CUInt64 = LoadField v51, :RBASIC_FLAGS@0x1040
-          v53:CUInt64 = GuardNoBitsSet v52, RUBY_FL_FREEZE=CUInt64(2048)
+          v53:CUInt64 = GuardNoBitsSet v52, RUBY_FL_FREEZE|RUBY_FL_WATCHED=CUInt64(3072)
           v64:CInt64[0] = Const CInt64(0)
           ArrayStore v51, v64, v15
           PatchPoint NoEPEscape(test)
@@ -30947,7 +31027,7 @@ mod hir_opt_tests {
           PatchPoint NoSingletonClass(Array@0x1008)
           PatchPoint MethodRedefined(Array@0x1008, []=@0x1010, cme:0x1018)
           v60:CUInt64 = LoadField v51, :RBASIC_FLAGS@0x1040
-          v61:CUInt64 = GuardNoBitsSet v60, RUBY_FL_FREEZE=CUInt64(2048)
+          v61:CUInt64 = GuardNoBitsSet v60, RUBY_FL_FREEZE|RUBY_FL_WATCHED=CUInt64(3072)
           v65:CInt64[1] = Const CInt64(1)
           ArrayStore v51, v65, v16
           PatchPoint NoEPEscape(test)
@@ -30985,12 +31065,12 @@ mod hir_opt_tests {
           PatchPoint MethodRedefined(S@0x1008, a=@0x1010, cme:0x1018)
           v40:ObjectSubclass[class_exact:S] = GuardType v10, ObjectSubclass[class_exact:S] recompile
           v41:CUInt64 = LoadField v40, :RBASIC_FLAGS@0x1040
-          v42:CUInt64 = GuardNoBitsSet v41, RUBY_FL_FREEZE=CUInt64(2048)
+          v42:CUInt64 = GuardNoBitsSet v41, RUBY_FL_FREEZE|RUBY_FL_WATCHED=CUInt64(3072)
           StoreField v40, :a=@0x1041, v15
           PatchPoint NoEPEscape(test)
           v26:Fixnum[2] = Const Value(2)
           PatchPoint MethodRedefined(S@0x1008, b=@0x1042, cme:0x1048)
-          v48:CUInt64 = GuardNoBitsSet v42, RUBY_FL_FREEZE=CUInt64(2048)
+          v48:CUInt64 = GuardNoBitsSet v42, RUBY_FL_FREEZE|RUBY_FL_WATCHED=CUInt64(3072)
           StoreField v40, :b=@0x1070, v26
           CheckInterrupts
           Return v26
@@ -32080,31 +32160,33 @@ mod hir_opt_tests {
           Jump bb3(v6, v7)
         bb3(v9:BasicObject, v10:BasicObject):
           PatchPoint MethodRedefined(#<Class:#<Object>>@0x1008, find@0x1010, cme:0x1018)
-          v40:ObjectSubclass[class_exact:#<Class:#<Object>>] = GuardType v9, ObjectSubclass[class_exact:#<Class:#<Object>>] recompile
-          PushInlineFrame :find, v40 (0x1040), num_args=1
-          v49:CPtr = LoadSP
-          StoreField v49, :x@0x1000, v10
+          v42:ObjectSubclass[class_exact:#<Class:#<Object>>] = GuardType v9, ObjectSubclass[class_exact:#<Class:#<Object>>] recompile
+          PushInlineFrame :find, v42 (0x1040), num_args=1
+          v51:CPtr = LoadSP
+          StoreField v51, :x@0x1000, v10
           PatchPoint MethodRedefined(#<Class:#<Object>>@0x1008, yielder@0x1060, cme:0x1068)
-          PushInlineFrame :yielder, v40 (0x1090), num_args=0, block=0x10b0
+          PushInlineFrame :yielder, v42 (0x1090), num_args=0, block=0x10b0
           PatchPoint NoEPEscape(yielder)
-          v73:CPtr = GetEP 0
-          v74:CInt64 = LoadField v73, :VM_ENV_DATA_INDEX_SPECVAL@0x10d0
-          v75:CInt64[-4] = Const CInt64(-4)
-          v76:CInt64 = IntAnd v74, v75
-          v98:BasicObject = LoadField v76, :captured_self@0x10d1
-          PushInlineFrame <block>, v98 (0x10b0), captured=v76, num_args=0
-          v92:CPtr = GetEP 1
-          v93:BasicObject = LoadField v92, :x@0x10d2
+          v75:CPtr = GetEP 0
+          v76:CInt64 = LoadField v75, :VM_ENV_DATA_INDEX_SPECVAL@0x10d0
+          v77:CInt64[-4] = Const CInt64(-4)
+          v78:CInt64 = IntAnd v76, v77
+          v100:BasicObject = LoadField v78, :captured_self@0x10d1
+          PushInlineFrame <block>, v100 (0x10b0), captured=v78, num_args=0
+          v94:CPtr = GetEP 1
+          v95:BasicObject = LoadField v94, :x@0x10d2
           PopInlineFrame
           PopInlineFrame
           PopInlineFrame
           PatchPoint NoEPEscape(test)
-          v25:CShape = LoadField v40, :shape_id@0x10d3
+          v25:CShape = LoadField v42, :shape_id@0x10d3
           v26:CShape[0x10d4] = GuardBitEquals v25, CShape(0x10d4) recompile
-          StoreField v40, :@a@0x10d5, v10
-          WriteBarrier v40, v10
-          v29:CShape[0x10d6] = Const CShape(0x10d6)
-          StoreField v40, :shape_id@0x10d3, v29
+          v27:CUInt64 = LoadField v42, :RBASIC_FLAGS@0x10d1
+          v28:CUInt64 = GuardNoBitsSet v27, RUBY_FL_WATCHED=CUInt64(1024)
+          StoreField v42, :@a@0x10d5, v10
+          WriteBarrier v42, v10
+          v31:CShape[0x10d6] = Const CShape(0x10d6)
+          StoreField v42, :shape_id@0x10d3, v31
           CheckInterrupts
           Return v10
         ");
