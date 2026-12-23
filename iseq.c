@@ -458,6 +458,26 @@ rb_iseq_pc2branchindex_set(rb_iseq_t *iseq, VALUE h)
     RB_OBJ_WRITE(iseq, &v->pc2branchindex, h);
 }
 
+/*
+ * A top-level iseq belongs to the first box that evaluates it: its inline caches
+ * then hold that box's constants and methods, so evaluating it in another box
+ * would read them there. Raises instead.
+ */
+void
+rb_iseq_bind_box(const rb_iseq_t *iseq, const rb_box_t *box)
+{
+    if (!rb_box_available() || !box || !RTEST(box->box_object)) return;
+
+    struct rb_iseq_variable *v = rb_iseq_variable_ensure((rb_iseq_t *)iseq);
+    VALUE bound = RUBY_ATOMIC_VALUE_CAS(v->bound_box, 0, box->box_object);
+    if (bound == 0) {
+        RB_OBJ_WRITTEN((VALUE)iseq, Qundef, box->box_object);
+    }
+    else if (bound != box->box_object) {
+        rb_raise(rb_eRuntimeError, "the InstructionSequence was evaluated in another Ruby::Box");
+    }
+}
+
 void
 rb_iseq_mandatory_only_iseq_set(rb_iseq_t *iseq, const rb_iseq_t *mandatory_only_iseq)
 {
@@ -821,6 +841,7 @@ rb_iseq_mark_and_move(const struct rb_gc_mark_ctx *ctx, rb_iseq_t *iseq, bool re
             if (v) {
                 rb_gc_mark_and_move_ctx(ctx, &v->coverage);
                 rb_gc_mark_and_move_ctx(ctx, &v->pc2branchindex);
+                if (v->bound_box) rb_gc_mark_and_move_ctx(ctx, &v->bound_box);
             }
         }
     }
@@ -2764,7 +2785,9 @@ iseqw_eval(VALUE self)
     if (0 == iseq_body_iseq_size(ISEQ_BODY(iseq))) {
         rb_raise(rb_eTypeError, "attempt to evaluate dummy InstructionSequence");
     }
-    return rb_iseq_eval(iseq, rb_current_box());
+    const rb_box_t *box = rb_current_box();
+    rb_iseq_bind_box(iseq, box);
+    return rb_iseq_eval(iseq, box);
 }
 
 /*

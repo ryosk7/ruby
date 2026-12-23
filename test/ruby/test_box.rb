@@ -1736,4 +1736,48 @@ class TestBox < Test::Unit::TestCase
       assert_equal ["true"], output
     end
   end
+
+  def test_iseq_runs_in_one_box
+    assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
+    begin;
+      require "tmpdir"
+      MAIN_ONLY = :main
+      class Integer; def iseq_box_m = :main; end
+      box = Ruby::Box.new
+      box.eval("class Integer; def iseq_box_m = :box; end")
+
+      # Run in main first: the box must not read main's constant from the caches.
+      const = RubyVM::InstructionSequence.compile("MAIN_ONLY")
+      assert_equal :main, const.eval
+      box.const_set(:CONST_ISEQ, const)
+      assert_raise(RuntimeError) { box.eval("CONST_ISEQ.eval") }
+      assert_equal :main, const.eval
+
+      # Run in the box first: main must not call the box's method from the caches.
+      meth = RubyVM::InstructionSequence.compile("1.iseq_box_m")
+      box.const_set(:METH_ISEQ, meth)
+      assert_equal :box, box.eval("METH_ISEQ.eval")
+      assert_equal :box, box.eval("METH_ISEQ.eval")
+      assert_raise(RuntimeError) { meth.eval }
+
+      # An iseq the load_iseq hook hands to two boxes runs in the first only. The hook
+      # is defined in main and in each box, so it is found in whichever box is asked.
+      Dir.mktmpdir do |dir|
+        file = File.join(dir, "iseq_box_feature.rb")
+        File.write(file, "ISEQ_BOX_FEATURE = :loaded")
+        SHARED_ISEQ = RubyVM::InstructionSequence.compile_file(file)
+        hook = "class << RubyVM::InstructionSequence; def load_iseq(path) = SHARED_ISEQ; end"
+        eval(hook)
+        boxes = 2.times.map do
+          b = Ruby::Box.new
+          b.const_set(:SHARED_ISEQ, SHARED_ISEQ)
+          b.eval(hook)
+          b
+        end
+        assert_equal true, boxes[0].require(file)
+        assert_equal :loaded, boxes[0]::ISEQ_BOX_FEATURE
+        assert_raise(RuntimeError) { boxes[1].require(file) }
+      end
+    end;
+  end
 end
