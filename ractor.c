@@ -1546,11 +1546,27 @@ rb_ractor_dump(void)
     }
 }
 
+/*
+ * A restricted box keeps its own $stdin, $stdout and $stderr (in its gvar_tbl, once it reads or assigns them), and
+ * what Kernel#puts, #p, #warn and the interpreter's own messages use is that same object. It is the restricted box on
+ * the stack, also where the current box is not it (a parse in its load). Other boxes share the Ractor's streams.
+ */
+static VALUE
+ractor_box_std(const char *name, VALUE process_wide)
+{
+    const rb_box_t *box = rb_box_gated();
+    VALUE v;
+
+    if (!box || NIL_P(box->gvar_tbl) || !RB_TYPE_P(box->gvar_tbl, T_HASH)) return process_wide;
+    v = rb_hash_lookup2(box->gvar_tbl, ID2SYM(rb_intern(name)), Qundef);
+    return UNDEF_P(v) ? process_wide : v;
+}
+
 VALUE
 rb_ractor_stdin(void)
 {
     if (rb_ractor_main_p()) {
-        return rb_stdin;
+        return ractor_box_std("$stdin", rb_stdin);
     }
     else {
         rb_ractor_t *cr = GET_RACTOR();
@@ -1565,7 +1581,7 @@ VALUE
 rb_ractor_stdout(void)
 {
     if (rb_ractor_main_p()) {
-        return rb_stdout;
+        return ractor_box_std("$stdout", rb_stdout);
     }
     else {
         rb_ractor_t *cr = GET_RACTOR();
@@ -1580,7 +1596,7 @@ VALUE
 rb_ractor_stderr(void)
 {
     if (rb_ractor_main_p()) {
-        return rb_stderr;
+        return ractor_box_std("$stderr", rb_stderr);
     }
     else {
         rb_ractor_t *cr = GET_RACTOR();

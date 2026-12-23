@@ -16361,6 +16361,7 @@ Init_IO(void)
     rb_gvar_ractor_local("$stdin");
     rb_gvar_ractor_local("$stdout");
     rb_gvar_ractor_local("$>");
+    rb_gvar_box_key("$>", "$stdout");
     rb_gvar_ractor_local("$stderr");
 
     rb_gvar_box_dynamic("$stdin");

@@ -2111,6 +2111,32 @@ class TestBox < Test::Unit::TestCase
     end;
   end
 
+  def test_restricted_box_keeps_its_own_standard_streams
+    assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
+    begin;
+      require "tmpdir"
+      main_out, main_err = $stdout, $stderr
+      box = Ruby::Box.new(project: Dir.tmpdir, cpu_seconds: 5, memory_bytes: 1 << 26)
+      box.eval(<<~'RUBY')
+        class Sink
+          attr_reader :s
+          def initialize = @s = +""
+          def write(*a) = a.sum { (@s << _1.to_s; _1.to_s.bytesize) }
+        end
+      RUBY
+
+      assert_equal "a\nb:c\nd", box.eval("$stdout = Sink.new; puts 'a'; print 'b'; p :c; $>.write('d'); $stdout.s")
+      assert_equal true, box.eval("$>.equal?($stdout)")
+      assert_equal "w\n", box.eval("$stderr = Sink.new; warn 'w'; $stderr.s")
+      assert_same main_out, $stdout
+      assert_same main_err, $stderr
+
+      # Other boxes share the Ractor's streams.
+      plain = Ruby::Box.new
+      assert_same main_out, plain.eval("$stdout")
+    end;
+  end
+
   def test_restricted_box_journals_writes
     assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
     begin;
