@@ -926,17 +926,19 @@ rb_get_box_object(rb_box_t *box)
 }
 
 /* Removes the handles to other boxes from the view of a restricted box. Runs inside that box. */
+static VALUE rb_box_eval(VALUE box_value, VALUE str);
+
 static VALUE
-box_hide_handles(VALUE _a, VALUE _b)
+box_hide_handles(VALUE b, VALUE _b)
 {
     rb_const_remove(rb_cBox, rb_intern("ROOT"));
     rb_const_remove(rb_cBox, rb_intern("MAIN"));
     /* The process environment is not the box's: a box starts with an empty environment of its own. */
     rb_const_remove(rb_cObject, rb_intern("ENV"));
     rb_const_set(rb_cObject, rb_intern("ENV"), rb_hash_new());
-    /* The main box's TOPLEVEL_BINDING would evaluate code in the main box: the box gets its own top-level scope. */
+    /* The main box's TOPLEVEL_BINDING would evaluate code in the main box: the box gets its own (b). */
     rb_const_remove(rb_cObject, rb_intern("TOPLEVEL_BINDING"));
-    rb_const_set(rb_cObject, rb_intern("TOPLEVEL_BINDING"), rb_binding_new());
+    rb_const_set(rb_cObject, rb_intern("TOPLEVEL_BINDING"), b);
     return Qnil;
 }
 
@@ -1052,7 +1054,9 @@ box_initialize(int argc, VALUE *argv, VALUE box_value)
         }
         ruby_box_restricted_exist = true;
         box->is_restricted = true;
-        rb_vm_call_cfunc_in_box(box->top_self, box_hide_handles, Qnil, Qnil,
+        /* The box's top-level binding: its own top self, at its top level, as Box#eval runs code. */
+        VALUE toplevel = rb_box_eval(box_value, rb_str_new_cstr("binding"));
+        rb_vm_call_cfunc_in_box(box->top_self, box_hide_handles, toplevel, Qnil,
                                 rb_str_new_cstr("<main>"), (const rb_box_t *)box);
     }
 
