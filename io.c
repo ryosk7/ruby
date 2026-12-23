@@ -193,7 +193,7 @@ static VALUE rb_eEINPROGRESSWaitWritable;
 static VALUE rb_eEINPROGRESSWaitReadable;
 
 VALUE rb_stdin, rb_stdout, rb_stderr;
-static VALUE orig_stdout, orig_stderr;
+static VALUE orig_stdin, orig_stdout, orig_stderr;
 
 VALUE rb_output_fs;
 VALUE rb_rs;
@@ -16115,6 +16115,17 @@ set_LAST_READ_LINE(VALUE val, ID _x, VALUE *_y)
  *
  */
 
+/* The standard stream a restricted box's $stdin, $stdout or $stderr (box_key names it) starts as: the process's
+ * STDIN, STDOUT or STDERR, not what another box set the variable to. Qundef for any other variable. */
+VALUE
+rb_io_box_std_initial(ID box_key)
+{
+    if (box_key == rb_intern("$stdin")) return orig_stdin;
+    if (box_key == rb_intern("$stdout")) return orig_stdout;
+    if (box_key == rb_intern("$stderr")) return orig_stderr;
+    return Qundef;
+}
+
 void
 Init_IO(void)
 {
@@ -16376,6 +16387,7 @@ Init_IO(void)
     rb_global_variable(&rb_stderr);
     rb_stderr = rb_io_prep_stderr();
 
+    orig_stdin = rb_stdin;
     orig_stdout = rb_stdout;
     orig_stderr = rb_stderr;
 

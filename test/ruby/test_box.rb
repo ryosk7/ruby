@@ -2178,6 +2178,25 @@ class TestBox < Test::Unit::TestCase
     end;
   end
 
+  def test_restricted_box_starts_from_the_standard_streams
+    assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
+    begin;
+      require "tmpdir"
+      r, w = IO.pipe
+      $stdout = w
+      $stderr = w
+      first = Ruby::Box.new(project: Dir.tmpdir, cpu_seconds: 5, memory_bytes: 1 << 27)
+      first.eval("puts 'k'; warn 'k'; nil") # Kernel's output before the box reads $stdout or $stderr
+      box = Ruby::Box.new(project: Dir.tmpdir, cpu_seconds: 5, memory_bytes: 1 << 27)
+      ino = ->(io) { [io.stat.dev, io.stat.ino] }
+      assert_equal [ino.(STDOUT), ino.(STDERR), ino.(STDIN)],
+                   box.eval("[$stdout, $stderr, $stdin].map { [_1.stat.dev, _1.stat.ino] }")
+      box.eval("print 'x'; $stdout.flush; nil")
+      w.close
+      assert_equal "", r.read
+    end;
+  end
+
   def test_restricted_box_keeps_its_own_standard_streams
     assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
     begin;

@@ -1559,7 +1559,18 @@ ractor_box_std(const char *name, VALUE process_wide)
 
     if (!box || NIL_P(box->gvar_tbl) || !RB_TYPE_P(box->gvar_tbl, T_HASH)) return process_wide;
     v = rb_hash_lookup2(box->gvar_tbl, ID2SYM(rb_intern(name)), Qundef);
-    return UNDEF_P(v) ? process_wide : v;
+    if (UNDEF_P(v)) {
+        /* Not read yet: the box's own starts here, as reading the variable in the box would start it. */
+        VALUE std = rb_io_box_std_initial(rb_intern(name));
+        if (UNDEF_P(std)) return process_wide;
+        v = rb_obj_clone(std);
+        RB_VM_LOCKING() {
+            VALUE kept = rb_hash_lookup2(box->gvar_tbl, ID2SYM(rb_intern(name)), Qundef);
+            if (UNDEF_P(kept)) rb_hash_aset(box->gvar_tbl, ID2SYM(rb_intern(name)), v);
+            else v = kept;
+        }
+    }
+    return v;
 }
 
 VALUE

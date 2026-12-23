@@ -27,6 +27,7 @@
 #include "internal/eval.h"
 #include "eval_intern.h"
 #include "internal/hash.h"
+#include "internal/io.h"
 #include "internal/object.h"
 #include "internal/gc.h"
 #include "internal/ractor.h"
@@ -1125,7 +1126,8 @@ rb_gvar_get(ID id)
                     bool cache = var->getter != rb_gvar_undef_getter;
                     RB_VM_UNLOCK();
                     {
-                        retval = (*var->getter)(entry->id, var->data);
+                        VALUE std = (var->box_dynamic && BOX_RESTRICTED_P(box)) ? rb_io_box_std_initial(var->box_key) : Qundef;
+                        retval = UNDEF_P(std) ? (*var->getter)(entry->id, var->data) : std;
                         if (rb_obj_respond_to(retval, rb_intern("clone"), 1)) {
                             retval = rb_funcall(retval, rb_intern("clone"), 0);
                         }
