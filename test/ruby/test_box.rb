@@ -2384,6 +2384,37 @@ class TestBox < Test::Unit::TestCase
     end;
   end
 
+  def test_modules_a_box_loads_are_named_as_at_the_top_level
+    assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
+    begin;
+      require "tmpdir"
+      Dir.mktmpdir do |dir|
+        dir = File.realpath(dir)
+        file = File.join(dir, "k.rb")
+        File.write(file, "module K; class C; end; D = Data.define(:x); end\nclass E; end\n")
+        make = -> { Ruby::Box.new(project: dir, cpu_seconds: 10, memory_bytes: 1 << 28).tap { _1.eval('require "box/image"') } }
+        box = make.()
+        box.load(file)
+        assert_equal ["K", "K::C", "K::D", "E"], box.eval("[K.name, K::C.name, K::D.name, E.name]")
+        assert_equal true, box.eval("Object.const_get(:K).equal?(K)")
+        File.write(file, "module K; def self.all = 1; P = proc { 2 }; end\n")
+        box.load(file)
+        assert_equal [true, true], box.eval("[Ruby::Box::Image.method_info(K.method(:all).unbind)[2] == [K], " \
+                                            "Ruby::Box::Image.proc_nesting(K::P) == [K]]")
+        # A file the box loads is baseline once marked: an image of the session holds only what came after.
+        box.eval("Ruby::Box::Image.mark; TOPLEVEL_BINDING.eval('y = K.all')")
+        bytes, losses = box.eval("Ruby::Box::Image.dump(TOPLEVEL_BINDING)")
+        assert_equal [], losses
+        fresh = make.()
+        fresh.load(file)
+        fresh.eval("Ruby::Box::Image.mark")
+        fresh.const_set(:IMAGE, bytes)
+        assert_equal [], fresh.eval("Ruby::Box::Image.load(IMAGE, TOPLEVEL_BINDING)")
+        assert_equal 1, fresh.eval("TOPLEVEL_BINDING.local_variable_get(:y)")
+      end
+    end;
+  end
+
   def test_restricted_box_keeps_git_read_only_wherever_a_path_leads
     assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
     begin;
