@@ -1867,6 +1867,20 @@ class TestBox < Test::Unit::TestCase
     end
   end
 
+  def test_ruby_prism_changed_in_a_box_stays_in_the_box
+    assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
+    begin;
+      boxes = 2.times.map { Ruby::Box.new }
+      boxes.each_with_index do |box, i|
+        box.eval("class Ruby::Prism::Node; def mark#{i} = 1; end; Ruby::Prism::CurrentVersionError.define_method(:mark#{i}) { 1 }")
+      end
+      assert_equal [true, false], boxes[0].eval("n = Ruby::Prism.parse('1').value; [n.respond_to?(:mark0), n.respond_to?(:mark1)]")
+      assert_equal [false, true], boxes[1].eval("Ruby::Prism::CurrentVersionError.method_defined?(:mark0) ? [true, false] : [false, Ruby::Prism::CurrentVersionError.method_defined?(:mark1)]")
+      refute_respond_to Ruby::Prism.parse("1").value, :mark0
+      refute Ruby::Prism::CurrentVersionError.method_defined?(:mark0)
+    end;
+  end
+
   def test_iseq_runs_in_one_box
     assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
     begin;

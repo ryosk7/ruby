@@ -841,7 +841,10 @@ class_new(VALUE super, bool struct_inline_field)
 {
     Check_Type(super, T_CLASS);
     rb_check_inheritable(super);
-    VALUE klass = class_boot_boxable(super, false, struct_inline_field || RCLASS_HAS_STRUCT_INLINE_FIELD(super));
+    /* As class_alloc: a class the master box makes (Ruby::Prism's, autoloaded there) is shared by every box, which
+     * writes to a copy of its own. */
+    bool boxable = rb_box_available() && BOX_MASTER_P(rb_current_box());
+    VALUE klass = class_boot_boxable(super, boxable, struct_inline_field || RCLASS_HAS_STRUCT_INLINE_FIELD(super));
     class_copy_struct_inline_field(klass, super);
 
     RCLASS_SET_MAX_IV_COUNT(klass, RCLASS_MAX_IV_COUNT(super));
