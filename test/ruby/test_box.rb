@@ -518,6 +518,43 @@ class TestBox < Test::Unit::TestCase
     end;
   end
 
+  def test_require_in_ractor_loads_into_the_box_of_the_caller
+    assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
+    begin;
+      require "tmpdir"
+      Dir.mktmpdir do |dir|
+        %w[in_box from_outside in_both in_main].each do |name|
+          File.write(File.join(dir, "ractor_#{name}.rb"), "module RactorRequire_#{name}; end")
+        end
+        feature = ->(name) { File.join(dir, "ractor_#{name}.rb").freeze }
+
+        # Kernel#require in a Ractor made in a box
+        box = Ruby::Box.new
+        box.eval("F = #{feature.("in_box").dump}.freeze")
+        assert_equal true, box.eval("Ractor.new { require F }.value")
+        assert_equal "constant", box.eval("defined?(RactorRequire_in_box)")
+        assert_nil defined?(RactorRequire_in_box)
+
+        # Ruby::Box#require in a Ractor of the main box
+        box = Ruby::Box.new
+        assert_equal true, Ractor.new(box, feature.("from_outside")) { |b, f| b.require(f) }.value
+        assert_equal "constant", box.eval("defined?(RactorRequire_from_outside)")
+        assert_nil defined?(RactorRequire_from_outside)
+
+        # a feature the main box has loaded is still loaded into the box
+        require feature.("in_both")
+        box = Ruby::Box.new
+        assert_equal true, Ractor.new(box, feature.("in_both")) { |b, f| b.require(f) }.value
+        assert_equal "constant", box.eval("defined?(RactorRequire_in_both)")
+
+        # the main box is unchanged
+        assert_equal true, Ractor.new(feature.("in_main")) { |f| require f }.value
+        assert_equal "constant", defined?(RactorRequire_in_main)
+        assert_equal false, Ractor.new(feature.("in_main")) { |f| require f }.value
+      end
+    end;
+  end
+
   def test_ractor_argument_copy_in_main_box
     assert_separately([ENV_ENABLE_BOX], __FILE__, __LINE__, "#{<<~"begin;"}\n#{<<~'end;'}", ignore_stderr: true)
     begin;

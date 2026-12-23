@@ -575,6 +575,7 @@ class Ractor
 
   # internal method
   def self._require feature # :nodoc:
+    Primitive.attr! :caller_user_box
     if main?
       require(feature)
     else
