@@ -2133,12 +2133,12 @@ class TestBox < Test::Unit::TestCase
         assert_raise(SecurityError) { box.eval("$LOAD_PATH.unshift(#{root.dump}); require 'lib'") }
         assert_raise(SecurityError) { box.eval("RubyVM::InstructionSequence.load_from_binary(RubyVM::InstructionSequence.compile('1').to_binary)") }
         assert_equal '{"a":1}', box.eval("require 'json'; JSON.generate(a: 1)")
-        assert_equal 2, box.eval("Dir.mkdir('.rax'); File.write('.rax/h.rb', 'H = 2'); require File.join(Dir.pwd, '.rax/h'); H")
+        assert_equal 2, box.eval("Dir.mkdir('loaded'); File.write('loaded/h.rb', 'H = 2'); require File.join(Dir.pwd, 'loaded/h'); H")
         assert_equal 3, box.eval("Dir.mkdir('lib'); File.write('lib/l.rb', 'L = 3'); require_relative File.join(Dir.pwd, 'lib/l'); L")
 
         assert_nil box.eval("ENV['HOME']")
-        box.eval("ENV['RAX_BOX_ENV'] = 'box'")
-        assert_nil ENV['RAX_BOX_ENV']
+        box.eval("ENV['BOX_TEST_ENV'] = 'box'")
+        assert_nil ENV['BOX_TEST_ENV']
       end
     end;
   end
@@ -2267,7 +2267,7 @@ class TestBox < Test::Unit::TestCase
         box = Ruby::Box.new(project: project, cpu_seconds: 10, memory_bytes: 1 << 28)
         assert_equal "[1]", box.eval("require 'json'; JSON.generate([1])")
         if defined?(Gem)
-          assert_raise(Errno::EACCES) { box.eval("File.write(File.join(Gem.dir, 'rax-probe'), 'x')") }
+          assert_raise(Errno::EACCES) { box.eval("File.write(File.join(Gem.dir, 'box-test-probe'), 'x')") }
         end
       end
     end;

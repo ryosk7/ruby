@@ -110,7 +110,8 @@ rb_box_deny(const char *what)
     rb_raise(rb_eSecurityError, "%s is not allowed in a restricted Ruby::Box", what);
 }
 
-/* The JIT is never used in a process that has a restricted box (rax-next.md 5.3). */
+/* The JIT is never used in a process that has a restricted box: compiled code is more of the interpreter that a
+ * memory-safety bug can turn into an escape, and the box has no wall under it. */
 void
 rb_box_check_jit(void)
 {
