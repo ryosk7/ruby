@@ -337,6 +337,7 @@ static VALUE str_new_static(VALUE klass, const char *ptr, rb_len_t len, int enci
 static VALUE str_new(VALUE klass, const char *ptr, rb_len_t len);
 static void str_make_independent_expand(VALUE str, rb_len_t len, rb_len_t expand, const int termlen);
 static inline void str_modifiable(VALUE str);
+static inline void rb_check_lockedtmp(VALUE str);
 static VALUE rb_str_downcase(int argc, VALUE *argv, VALUE str);
 static inline VALUE str_alloc_embed(VALUE klass, size_t capa);
 
@@ -530,8 +531,17 @@ rb_fstring(VALUE str)
         }
     }
 
-    if (!FL_TEST_RAW(str, FL_FREEZE | STR_NOFREE | STR_CHILLED))
+    if (!FL_TEST_RAW(str, FL_FREEZE | STR_NOFREE | STR_CHILLED)) {
+        /* This gives back unused capacity. The contents stay, and a bare string stays unfrozen, so for
+         * ObjectSpace.watch_writes it is no write: becoming a Hash key, say, only reads the string. */
+        const VALUE watched = bare ? FL_TEST_RAW(str, RUBY_FL_WATCHED) : 0;
+        if (watched) {
+            rb_check_lockedtmp(str); /* raises before the flag is off */
+            FL_UNSET_RAW(str, RUBY_FL_WATCHED);
+        }
         rb_str_resize(str, RSTRING_LEN(str));
+        if (watched) FL_SET_RAW(str, RUBY_FL_WATCHED);
+    }
 
     fstr = register_fstring(str, false, false);
 

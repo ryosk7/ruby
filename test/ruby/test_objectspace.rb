@@ -298,6 +298,24 @@ class TestObjectSpace < Test::Unit::TestCase
     assert_equal [true], ObjectSpace.watch_writes([h]) { h["n"] = 1 }
   end
 
+  def test_watch_writes_does_not_count_a_string_used_as_a_key
+    makers = {
+      embedded: proc { +"" << "ab" * 3 },
+      heap: proc { "ab" * 3000 },
+      spare_capacity: proc { ("ab" * 6000).tap {|s| s << "x"; s.slice!(2000..) } },
+    }
+    reads = proc {|s| {s => 1}; [s].group_by {|x| x }; -s; Set[s] }
+    makers.each do |name, make|
+      s = make.()
+      assert_equal [false], ObjectSpace.watch_writes([s]) { reads.(s) }, name
+      s = make.()
+      assert_equal [true], ObjectSpace.watch_writes([s]) { reads.(s); s.setbyte(0, 90) }, "#{name}, written after it was a key"
+      s = make.()
+      assert_equal [true], ObjectSpace.watch_writes([s]) { s << "z"; reads.(s) }, "#{name}, written before"
+      assert_equal make.() + "z", s
+    end
+  end
+
   def test_watch_writes_in_ractors
     assert_ractor(<<~'RUBY')
       ready = Ractor::Port.new
