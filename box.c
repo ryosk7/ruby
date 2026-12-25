@@ -1518,6 +1518,8 @@ rb_f_dump_classext(VALUE recv, VALUE klass)
  *
  *  In boxes, changes on global variables are also isolated in the boxes. Changes on global variables in a box are visible/applied only in the box.
  *
+ *  The standard streams `$stdin`, `$stdout` (also as `$>`) and `$stderr` are the exception: they are not isolated, so assigning one of them in a box replaces it outside the box too.
+ *
  *  ```ruby
  *  # foo.rb
  *  $foo = "foo"
